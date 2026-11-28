@@ -132,6 +132,9 @@ stage.addEventListener('pointermove', (e) => {
   stage.style.cursor = inst.cursor ?? '';
 });
 const up = (e) => { if (stage.hasPointerCapture(e.pointerId)) stage.releasePointerCapture(e.pointerId); inst.onPointerUp?.(...cellAt(e), e.timeStamp); };
+stage.addEventListener('wheel', (e) => {
+  if (inst.onWheel?.(e.deltaY, ...cellAt(e))) e.preventDefault();
+}, { passive: false });
 stage.addEventListener('pointerup', up);
 stage.addEventListener('pointercancel', up);
 

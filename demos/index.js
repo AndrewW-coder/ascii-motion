@@ -13,5 +13,6 @@ import scene from './scene.js'; // made from scenes/intro.json
 import sand from './sand.js'; // pour it yourself
 import cloth from './cloth.js'; // grab it
 import flock from './sims.js'; // scenes/flock.json
+import solid from './solid.js'; // 3D: spin it, morph it
 
-export default [gridStagger, easings, timelineLetters, splitTextDemo, scramble, drawPath, morph, draggable, scene, sand, cloth, flock];
+export default [gridStagger, easings, timelineLetters, splitTextDemo, scramble, drawPath, morph, draggable, scene, sand, cloth, flock, solid];

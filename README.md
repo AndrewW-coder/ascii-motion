@@ -43,6 +43,7 @@ Drag the scrubber to move through time. Labels from the timeline appear above it
 | 10 | Falling sand | interactive `sandModel`: click and hold to pour, six colours (grains keep theirs), letters as solid cells. Runs on real time. The scripted version is `scenes/sand.json`. |
 | 11 | Cloth in the wind | interactive `clothModel`: grab any point and drag it (`state.hold`); it flings with the speed you let go at. The scripted version is `scenes/cloth.json`. |
 | 12 | Flock and lure | a `flock` node: boids chasing a tweened point, scattering when `attract` goes negative (`scenes/flock.json`) |
+| 13 | 3D solid | `lib/3d.js`: a lit point cloud with a z-buffer. Drag to spin and fling it (`createOrbit`), scroll to zoom, morph between torus, sphere, cube and knot, drag the light. Runs on real time. |
 
 ## Layout
 
@@ -68,6 +69,8 @@ lib/
   export.js    exportGIF, exportWebM, download (browser only: draws frames on a canvas)
   element.js   the <ascii-motion> web component (browser only)
   util.js      clamp, lerp, hash (deterministic noise), seededRandom
+  3d.js        3D: SHAPES sampled on one (u, v) grid, blendShapes (morphing), renderPoints (perspective, z-buffer,
+               lighting to ink), createOrbit (grab / drag / fling a rotation), rotation matrices
 demos/         one file per demo, plus index.js (the registry); scene.js turns a scene file into a demo
 scenes/        scene files (JSON)
 app.js         the stage: clock, scrubber, labels, input, resizing, export
@@ -259,6 +262,15 @@ The models also run on their own, outside a scene, which is how the interactive 
 - **Sand**: set `state.paint` (1..255) before stepping, and grains poured from then on keep that colour index. Pass `palette` (CSS colours) to `sandModel` and each cell draws in its grains' main colour.
 - **Cloth**: set `state.hold` to a point index and `state.hx`, `state.hy` (y times aspect) to hold that point like a pin. Set `hold` back to -1 to let go, and the point keeps the velocity it was moved with.
 
+## 3D
+
+`lib/3d.js` draws 3D shapes as clouds of points with normals.
+- **Shapes**: `SHAPES` has torus, sphere, cube and knot. `sampleShapes(names, nu, nv)` samples them on one grid: u runs along a closed centre curve and v around a tube on it. So point k of the torus matches point k of the cube, and `blendShapes(shapes, weights)` morphs by mixing positions and normals. The sphere is a torus whose centre circle has shrunk to nothing, which is why those two morph cleanly.
+- **Rendering**: `renderPoints(surface, cloud, { rot, scale, distance, light })` rotates and projects the points with perspective, keeps the nearest one per cell (a z-buffer), and turns its lighting (ambient, diffuse, Blinn highlight) into ink. It returns the per-cell depth and lighting, so a demo can tint cells by them.
+- **Interaction**: `createOrbit({ aspect })` is a rotation you can hold. `grab`, `move` and `release` take pointer positions in cells. While held, the front of the object follows the pointer. Let go and it keeps spinning, slowing back to an idle spin. `tick(dt)` returns the matrix.
+
+The gallery passes the mouse wheel to a demo's `onWheel(deltaY, x, y)`.
+
 ## Projects
 
 Things built on the engine, in `projects/`. Each one needed something the engine didn't have:
@@ -296,7 +308,7 @@ export default {
       draw(surface) { for (const d of dots) surface.splat(d.x, d.y, 1); },
       // optional: ramp: ' .:-=+*#%@', onClick(cellX, cellY) { return true /* rebuild */ },
       // interactive: tick(dt), onPointerDown(x, y, t) { return true /* capture */ }, onPointerMove, onPointerUp,
-      //              onKey(key) { return true /* handled */ }, cursor
+      //              onKey(key) { return true /* handled */ }, onWheel(dy) { return true }, cursor
     };
   },
 };

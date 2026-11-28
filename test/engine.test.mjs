@@ -698,3 +698,48 @@ test('loaders: frame builder and the non-terminal fallback', async () => {
   assert.ok(!out.includes('\x1b[0A'), 'never ESC[0A (it moves up a line)');
   for (const line of out.split(/\x1b\[2K/).slice(1)) assert.ok(line.replace(/\x1b\[[0-9;?]*[A-Za-z]|\r|\n.*/gs, '').length <= 19, 'cut to the width');
 });
+
+test('3d: shapes share one grid, morph by blending, and the z-buffer keeps the nearest point', async () => {
+  const { sampleShapes, blendShapes, renderPoints, SHAPE_NAMES, identity } = await import('../lib/3d.js');
+  const shapes = sampleShapes(SHAPE_NAMES, 40, 12);
+  for (const s of shapes) assert.equal(s.pos.length, 40 * 12 * 3, 'same point count');
+  const [torus, sphere, cube] = shapes;
+  for (let k = 0; k < sphere.pos.length; k += 3) {
+    near(Math.hypot(sphere.pos[k], sphere.pos[k + 1], sphere.pos[k + 2]), 0.9, 1e-5);
+    near(Math.max(...[0, 1, 2].map((e) => Math.abs(cube.pos[k + e]))), 0.68, 1e-5, 'on the cube');
+    near(Math.hypot(torus.nrm[k], torus.nrm[k + 1], torus.nrm[k + 2]), 1, 1e-5);
+  }
+  const b = blendShapes(shapes, [0, 0, 1, 0]);
+  assert.deepEqual([...b.pos], [...cube.pos], 'a one-hot blend is that shape');
+  const half = blendShapes(shapes, [0.5, 0.5, 0, 0]);
+  near(half.pos[30], (torus.pos[30] + sphere.pos[30]) / 2, 1e-6);
+
+  // Two points on the same cell: the nearer one (z = -1) wins, and it faces the light.
+  const s = new Surface(9, 5, 2);
+  const cloud = { pos: Float32Array.of(0, 0, 1, 0, 0, -1), nrm: Float32Array.of(0, 0, 1, 0, 0, -1) };
+  const { depth, lum } = renderPoints(s, cloud, { rot: identity(), cx: 4, cy: 2, scale: 1, light: [0, 0, -1], ambient: 0, shine: 0 });
+  const c = 2 * 9 + 4;
+  near(depth[c], 3, 1e-6, 'nearest depth');
+  near(lum[c], 0.75, 1e-6, 'lit head-on');
+  assert.equal(s.ink.filter((v) => v > 0).length, 1, 'one cell drawn');
+});
+
+test('3d orbit: fling keeps it turning and settles to the idle spin; holding still stops it', async () => {
+  const { createOrbit } = await import('../lib/3d.js');
+  const o = createOrbit({ idle: 0.0002, friction: 500 });
+  o.grab(10, 10, 0);
+  for (let k = 1; k <= 5; k++) { o.move(10 + 3 * k, 10, 16 * k); o.tick(16); }
+  assert.ok(o.vx > 0.005, `measured a throw (${o.vx})`);
+  o.release();
+  const before = o.rot.slice();
+  o.tick(16);
+  assert.notDeepEqual(o.rot, before, 'keeps turning after release');
+  for (let k = 0; k < 400; k++) o.tick(16);
+  near(o.vx, 0.0002, 1e-5, 'back to the idle spin');
+  near(o.vy, 0, 1e-6);
+  const r = o.rot; near(r[0] * r[0] + r[1] * r[1] + r[2] * r[2], 1, 1e-9, 'still a rotation');
+  // Grabbed and held still: the throw fades, so letting go doesn't fling it.
+  o.grab(0, 0, 10000); o.move(5, 0, 10016);
+  for (let k = 0; k < 20; k++) o.tick(16);
+  assert.ok(Math.abs(o.vx) < 1e-4, `held still: ${o.vx}`);
+});
