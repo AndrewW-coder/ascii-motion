@@ -1,0 +1,14 @@
+{
+  "name": "cloth",
+  "loop": true,
+  "nodes": [
+    {"id": "pole", "type": "rect", "x": "18%", "y": "12%", "w": 1, "h": "80%", "ink": 0.8, "color": "#7a8aa0"},
+    {"id": "flag", "type": "cloth", "x": "19%", "y": "14%", "w": "55%", "h": "45%", "pin": "left", "grid": [14, 7],
+      "gravity": 40, "wind": 0, "gust": 10, "duration": 10000, "color": "#e86f5f"}
+  ],
+  "timeline": [
+    {"target": "flag", "wind": 140, "gust": 60, "duration": 2500, "ease": "inOutQuad", "at": 500},
+    {"target": "flag", "y": ["14%", "40%", "14%"], "duration": 4000, "ease": "inOutSine", "at": 3000},
+    {"target": "flag", "wind": 0, "gust": 5, "duration": 1500, "ease": "inOutQuad", "at": 7500}
+  ]
+}

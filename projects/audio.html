@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ascii-motion: pulse</title>
+  <script type="module" src="../lib/element.js"></script>
+  <style>
+    body { margin: 0; padding: 32px; background: #0d0e0f; color: #d8d4c8; font: 14px/1.5 ui-monospace, Menlo, Consolas, monospace; max-width: 980px; }
+    a { color: #f2b84b; }
+    code { color: #b7c4a1; }
+    ascii-motion { margin: 16px 0; height: 460px; background: #141617; border: 1px solid #24282a; cursor: default; }
+    button { font: inherit; color: #0d0e0f; background: #f2b84b; border: 0; padding: 6px 14px; cursor: pointer; }
+    button.on { background: #24282a; color: #d8d4c8; }
+    #meters { color: #7a8aa0; white-space: pre; }
+  </style>
+</head>
+<body>
+  <p><a href="./">&lt; projects</a></p>
+  <h1>pulse</h1>
+  <p>A scene that listens. <code>scenes/pulse.json</code> declares inputs (<code>level</code>, <code>bass</code>, <code>mid</code>, <code>high</code> and eight bands <code>b0</code>..<code>b7</code>) and binds properties to them. This page plays a loop it synthesises with Web Audio, measures it with an analyser and writes the numbers into <code>el.inputs</code> every frame. The scene doesn't know about audio: anything that produces numbers from 0 to 1 can drive it.</p>
+  <p><button id="go">play the loop</button> <span id="meters"></span></p>
+  <ascii-motion id="pulse" src="../scenes/pulse.json"></ascii-motion>
+  <pre><code>"inputs": {"bass": 0, ...},
+{"id": "core", "type": "shape", ..., "bind": {
+  "scale": {"input": "bass", "range": [0.75, 1.9], "mode": "mul"},
+  "morph": {"input": "high", "range": [0, 1]}}}</code></pre>
+
+  <script type="module">
+    const el = document.getElementById('pulse'), btn = document.getElementById('go'), meters = document.getElementById('meters');
+    let ctx, analyser, bins, master, timer, step = 0, next = 0;
+    const BPM = 112, STEP = 60 / BPM / 4; // sixteenth notes
+    const KICK = [1,0,0,0, 1,0,0,0, 1,0,0,1, 1,0,0,0], SNARE = [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,1];
+    const BASS = [36,0,36,0, 0,36,0,39, 41,0,41,0, 0,39,0,34]; // MIDI notes, 0 = rest
+    const CHORDS = [[60, 63, 67], [58, 62, 65], [56, 60, 63], [58, 62, 67]];
+    const hz = (n) => 440 * 2 ** ((n - 69) / 12);
+
+    function noise(sec) {
+      const b = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * sec), ctx.sampleRate), d = b.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      return b;
+    }
+    function env(gain, t, peak, decay) {
+      gain.gain.setValueAtTime(peak, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + decay);
+    }
+    function kick(t) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.setValueAtTime(150, t);
+      o.frequency.exponentialRampToValueAtTime(45, t + 0.12);
+      env(g, t, 1, 0.35);
+      o.connect(g).connect(master); o.start(t); o.stop(t + 0.4);
+    }
+    function hiss(t, type, freq, peak, decay) {
+      const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+      s.buffer = noiseBuf; f.type = type; f.frequency.value = freq;
+      env(g, t, peak, decay);
+      s.connect(f).connect(g).connect(master); s.start(t); s.stop(t + decay + 0.05);
+    }
+    function bass(t, n) {
+      const o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+      o.type = 'sawtooth'; o.frequency.value = hz(n);
+      f.type = 'lowpass'; f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(160, t + 0.2);
+      env(g, t, 0.35, 0.25);
+      o.connect(f).connect(g).connect(master); o.start(t); o.stop(t + 0.3);
+    }
+    function pad(t, notes, len) {
+      for (const n of notes) {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'triangle'; o.frequency.value = hz(n);
+        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.06, t + 0.3); g.gain.linearRampToValueAtTime(0, t + len);
+        o.connect(g).connect(master); o.start(t); o.stop(t + len + 0.05);
+      }
+    }
+    let noiseBuf;
+    function schedule() { // lookahead scheduler: queue every step that starts in the next 100 ms
+      while (next < ctx.currentTime + 0.1) {
+        const i = step % 16;
+        if (KICK[i]) kick(next);
+        if (SNARE[i]) hiss(next, 'bandpass', 1800, 0.5, 0.18);
+        if (i % 2 === 1) hiss(next, 'highpass', 7000, i % 4 === 3 ? 0.25 : 0.12, 0.05);
+        if (BASS[i]) bass(next, BASS[i]);
+        if (i === 0) pad(next, CHORDS[(step / 16 | 0) % 4], STEP * 16);
+        next += STEP; step++;
+      }
+    }
+
+    // Analyser -> inputs. Bands are averaged bins; a fast attack and slow release keeps them readable.
+    const smooth = {};
+    const ease = (k, v) => (smooth[k] = Math.max((smooth[k] ?? 0) * 0.85, v));
+    function band(lo, hi) {
+      const per = ctx.sampleRate / 2 / bins.length;
+      const a = Math.max(0, Math.floor(lo / per)), b = Math.min(bins.length - 1, Math.ceil(hi / per));
+      let sum = 0;
+      for (let i = a; i <= b; i++) sum += bins[i];
+      return sum / (b - a + 1) / 255;
+    }
+    function listen() {
+      if (!analyser) return;
+      analyser.getByteFrequencyData(bins);
+      const v = { bass: ease('bass', band(30, 140)), mid: ease('mid', band(300, 2000) * 1.4), high: ease('high', Math.min(1, band(4000, 12000) * 2.5)) };
+      for (let i = 0; i < 8; i++) {
+        const lo = 40 * (12000 / 40) ** (i / 8), hi = 40 * (12000 / 40) ** ((i + 1) / 8);
+        v['b' + i] = ease('b' + i, Math.min(1, band(lo, hi) * (1 + i * 0.25)));
+      }
+      v.level = ease('level', (v.bass + v.mid + v.high) / 3);
+      el.set(v);
+      meters.textContent = ['bass', 'mid', 'high'].map((k) => `${k} ${v[k].toFixed(2)}`).join('  ');
+      requestAnimationFrame(listen);
+    }
+
+    btn.addEventListener('click', async () => {
+      if (ctx?.state === 'running') {
+        await ctx.suspend(); clearInterval(timer); analyser = null;
+        el.set(Object.fromEntries(Object.keys(el.inputs).map((k) => [k, 0])));
+        btn.textContent = 'play the loop'; btn.classList.remove('on'); meters.textContent = '';
+        return;
+      }
+      if (!ctx) {
+        ctx = new AudioContext();
+        noiseBuf = noise(0.5);
+        master = ctx.createGain(); master.gain.value = 0.6;
+        const an = ctx.createAnalyser(); an.fftSize = 1024; an.smoothingTimeConstant = 0.5;
+        master.connect(an).connect(ctx.destination);
+        window.analyserNode = an;
+      }
+      await ctx.resume();
+      analyser = window.analyserNode;
+      bins = new Uint8Array(analyser.frequencyBinCount);
+      next = ctx.currentTime + 0.05;
+      timer = setInterval(schedule, 25);
+      schedule();
+      listen();
+      btn.textContent = 'stop'; btn.classList.add('on');
+    });
+  </script>
+</body>
+</html>

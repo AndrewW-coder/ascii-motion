@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ASCII Motion</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <span class="logo">ascii<b>/</b>motion</span>
+    <span id="demoTitle"></span>
+    <a class="embedLink" href="editor.html">scene editor</a>
+    <a class="embedLink" href="embed.html">&lt;ascii-motion&gt; embed</a>
+    <a class="embedLink" href="projects/">projects</a>
+    <span class="keys">space play · ← → scrub · r restart · ↑ ↓ demos</span>
+  </header>
+
+  <nav id="list"></nav>
+
+  <main>
+    <pre id="stage" aria-live="off"></pre>
+    <div id="transport">
+      <button id="play" title="play / pause (space)">||</button>
+      <button id="restart" title="restart (r)">&lt;&lt;</button>
+      <div id="scrubWrap">
+        <input id="scrub" type="range" min="0" max="1000" step="1" value="0">
+        <div id="marks"></div>
+      </div>
+      <span id="time">0 / 0</span>
+      <select id="speed" title="playback rate">
+        <option value="0.25">x0.25</option>
+        <option value="0.5">x0.5</option>
+        <option value="1" selected>x1</option>
+        <option value="2">x2</option>
+      </select>
+      <select id="exportFmt" title="export format">
+        <option value="gif">gif</option>
+        <option value="webm">webm</option>
+        <option value="svg">svg</option>
+        <option value="txt">txt</option>
+      </select>
+      <button id="export" title="record one cycle and download it">export</button>
+    </div>
+  </main>
+
+  <aside>
+    <p id="blurb"></p>
+    <h3>anime.js</h3>
+    <pre id="code"></pre>
+  </aside>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

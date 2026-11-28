@@ -1,0 +1,13 @@
+{
+  "name": "sand",
+  "loop": true,
+  "nodes": [
+    {"id": "word", "type": "bigtext", "text": "SAND", "x": "50%", "y": "62%", "rows": "32%", "ink": 0.55, "color": "#7a8aa0"},
+    {"id": "pour", "type": "sand", "x": "20%", "y": "2%", "spread": 3, "rate": 260, "duration": 12000, "collide": ["word"], "color": "#f2b84b"}
+  ],
+  "timeline": [
+    {"target": "pour", "x": ["20%", "80%", "20%"], "duration": 9000, "ease": "inOutSine"},
+    {"target": "pour", "rate": 0, "duration": 400, "at": "-=400"},
+    {"target": "pour", "drain": 1, "set": true, "at": 10000}
+  ]
+}

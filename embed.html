@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ascii-motion embed</title>
+  <script type="module" src="lib/element.js"></script>
+  <style>
+    body { margin: 0; padding: 32px; background: #0d0e0f; color: #d8d4c8; font: 14px/1.5 ui-monospace, Menlo, Consolas, monospace; max-width: 980px; }
+    a { color: #f2b84b; }
+    code { color: #b7c4a1; }
+    ascii-motion { margin: 16px 0 32px; background: #141617; border: 1px solid #24282a; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  </style>
+</head>
+<body>
+  <p><a href="./">&lt; gallery</a></p>
+  <h1>&lt;ascii-motion&gt;</h1>
+  <p>Scenes as an HTML element. It sizes itself to fill its box, pauses when it's off screen and toggles on click. When the reader prefers reduced motion it shows a still frame.</p>
+
+  <pre><code>&lt;script type="module" src="lib/element.js"&gt;&lt;/script&gt;
+&lt;ascii-motion src="scenes/intro.json" style="height: 420px"&gt;&lt;/ascii-motion&gt;</code></pre>
+  <ascii-motion id="intro" src="scenes/intro.json" style="height: 420px"></ascii-motion>
+
+  <p>Or with the scene inline, at a smaller font size. These two are the same scene, with <code>speed="0.5"</code> on the right.</p>
+  <div class="row">
+    <ascii-motion class="mini" style="height: 220px; font-size: 11px">
+      <script type="application/json">
+      {
+        "loop": true, "alternate": true,
+        "nodes": [
+          {"id": "dot", "type": "shape", "shapes": ["circle", "square", "triangle"], "x": "20%", "y": "50%", "size": "18%", "color": {"hue": 170, "sat": 70, "light": 60}},
+          {"id": "word", "type": "text", "text": "embed me", "x": "50%", "y": "85%", "align": "center", "color": "#f2b84b"}
+        ],
+        "timeline": [
+          {"target": "dot", "x": "80%", "morph": 2, "hue": 330, "duration": 1600, "ease": "inOutQuad"},
+          {"target": "word.chars", "y": [{"to": -2, "duration": 200}, {"to": 0, "duration": 400, "ease": "outBounce"}], "delay": {"stagger": 50}, "at": 0}
+        ]
+      }
+      </script>
+    </ascii-motion>
+    <ascii-motion class="mini" speed="0.5" style="height: 220px; font-size: 11px">
+      <script type="application/json">
+      {
+        "loop": true, "alternate": true,
+        "nodes": [
+          {"id": "dot", "type": "shape", "shapes": ["circle", "square", "triangle"], "x": "20%", "y": "50%", "size": "18%", "color": {"hue": 170, "sat": 70, "light": 60}},
+          {"id": "word", "type": "text", "text": "embed me", "x": "50%", "y": "85%", "align": "center", "color": "#f2b84b"}
+        ],
+        "timeline": [
+          {"target": "dot", "x": "80%", "morph": 2, "hue": 330, "duration": 1600, "ease": "inOutQuad"},
+          {"target": "word.chars", "y": [{"to": -2, "duration": 200}, {"to": 0, "duration": 400, "ease": "outBounce"}], "delay": {"stagger": 50}, "at": 0}
+        ]
+      }
+      </script>
+    </ascii-motion>
+  </div>
+</body>
+</html>

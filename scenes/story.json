@@ -1,0 +1,44 @@
+{
+  "name": "story",
+  "nodes": [
+    {"id": "title", "type": "bigtext", "text": "ASCII", "x": "50%", "y": "42%", "rows": "34%", "color": "#f2b84b"},
+    {"id": "subtitle", "type": "text", "text": "a story in four materials", "x": "50%", "y": "72%", "align": "center", "scramble": true, "color": "#9fb3c8"},
+    {"id": "sand", "type": "clip", "scene": "sand.json", "start": 4000, "duration": 10500, "opacity": 0},
+    {"id": "ripple", "type": "clip", "scene": "ripple.json", "start": 14000, "duration": 8000, "opacity": 0},
+    {"id": "cloth", "type": "clip", "scene": "cloth.json", "start": 22000, "duration": 8000, "opacity": 0},
+    {"id": "flock", "type": "clip", "scene": "flock.json", "start": 30000, "duration": 9000, "opacity": 0},
+    {"id": "card", "type": "text", "text": "sand  .  water  .  cloth  .  birds", "x": "50%", "y": "8%", "align": "center", "opacity": 0, "color": "#9fb3c8"},
+    {"id": "fin", "type": "text", "text": "fin", "x": "50%", "y": "50%", "align": "center", "scramble": true, "opacity": 0, "color": "#f2b84b"},
+    {"id": "wipe", "type": "rect", "x": 0, "y": 0, "w": 0, "h": "100%", "blend": "erase"}
+  ],
+  "timeline": [
+    {"target": "title.letters", "y": [-12, 0], "opacity": [0, 1], "duration": 900, "delay": {"stagger": 90}, "ease": "outBack"},
+    {"target": "subtitle", "reveal": 1, "duration": 1200, "at": 900},
+    {"target": "wipe", "w": "100%", "duration": 700, "ease": "inOutQuad", "at": 3200},
+    {"target": "wipe", "w": 0, "set": true, "at": 4000},
+    {"target": ["title", "subtitle"], "opacity": 0, "set": true, "at": 3950},
+
+    {"label": "sand", "at": 4000},
+    {"target": "sand", "opacity": 1, "duration": 600, "at": "sand"},
+    {"target": "card", "opacity": 1, "duration": 600, "at": "sand"},
+    {"target": "sand", "opacity": 0, "duration": 900, "at": 13600},
+
+    {"label": "water", "at": 14000},
+    {"target": "ripple", "opacity": 1, "duration": 900, "at": 13800},
+    {"target": "ripple", "opacity": 0, "duration": 900, "at": 21300},
+
+    {"label": "cloth", "at": 22000},
+    {"target": "cloth", "opacity": 1, "duration": 900, "at": 21800},
+    {"target": "cloth", "opacity": 0, "duration": 900, "at": 29300},
+
+    {"label": "birds", "at": 30000},
+    {"target": "flock", "opacity": 1, "duration": 900, "at": 29800},
+    {"target": "card", "opacity": 0, "duration": 600, "at": 38000},
+    {"target": "flock", "opacity": 0, "duration": 900, "at": 38300},
+
+    {"label": "fin", "at": 39200},
+    {"target": "fin", "opacity": 1, "set": true, "at": "fin"},
+    {"target": "fin", "reveal": [0, 1], "duration": 1500, "at": "fin"},
+    {"wait": 2500}
+  ]
+}

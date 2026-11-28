@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ascii-motion: scroll story</title>
+  <script type="module" src="../lib/element.js"></script>
+  <style>
+    body { margin: 0; background: #0d0e0f; color: #d8d4c8; font: 15px/1.6 ui-monospace, Menlo, Consolas, monospace; }
+    a { color: #f2b84b; }
+    code { color: #b7c4a1; }
+    header, footer { max-width: 760px; padding: 48px 32px; }
+    #story { position: relative; height: 900vh; }
+    #story ascii-motion { position: sticky; top: 0; height: 100vh; background: #0d0e0f; font-size: 13px; cursor: default; }
+    .chapter { position: absolute; right: 4vw; width: min(320px, 40vw); padding: 14px 18px; background: rgba(20, 22, 23, 0.88);
+      border: 1px solid #24282a; transform: translateY(-50%); }
+    .chapter h2 { margin: 0 0 6px; font-size: 15px; color: #f2b84b; }
+    .chapter p { margin: 0; }
+    #bar { position: fixed; left: 0; top: 0; height: 2px; background: #f2b84b; width: 0; z-index: 2; }
+  </style>
+</head>
+<body>
+  <div id="bar"></div>
+  <header>
+    <p><a href="./">&lt; projects</a></p>
+    <h1>scroll story</h1>
+    <p>A story in four materials, with the scroll bar as its playhead. Scroll down to play it, up to rewind. Every frame is a function of time (the simulations too: they replay from checkpoints), so scrubbing backwards is as exact as playing forwards.</p>
+    <pre><code>&lt;section id="story" style="height: 900vh"&gt;
+  &lt;ascii-motion drive="scroll" src="scenes/story.json"
+    style="position: sticky; top: 0; height: 100vh"&gt;&lt;/ascii-motion&gt;
+&lt;/section&gt;</code></pre>
+    <p>&darr; scroll</p>
+  </header>
+
+  <section id="story">
+    <ascii-motion id="film" drive="scroll" src="../scenes/story.json"></ascii-motion>
+    <!-- Each chapter sits at its label's place in the story (positioned below once the scene loads). -->
+    <div class="chapter" data-label="sand"><h2>sand</h2><p>Grains fall two by two into each cell and slide off slopes. The obstacles are the scene's own shapes, read back as a mask.</p></div>
+    <div class="chapter" data-label="water"><h2>water</h2><p>A wave equation on the character grid, stretched for tall cells. The source is a tweened node, so the timeline moves it.</p></div>
+    <div class="chapter" data-label="cloth"><h2>cloth</h2><p>Verlet points and links, pinned to a frame whose corners are animated like any other property.</p></div>
+    <div class="chapter" data-label="birds"><h2>birds</h2><p>Boids with soft walls. Same seed, same flock: scroll back and the same bird turns the same way.</p></div>
+    <div class="chapter" data-label="fin"><h2>fin</h2><p>Four scenes, each its own file, placed on one timeline as clips.</p></div>
+  </section>
+
+  <footer>
+    <p>That was <code>scenes/story.json</code>: a title card, four simulation scenes placed as clips, and a crossfade between each. The page itself is about thirty lines of HTML. <a href="./">More projects</a>.</p>
+  </footer>
+
+  <script type="module">
+    const story = document.getElementById('story'), film = document.getElementById('film'), bar = document.getElementById('bar');
+    function place() {
+      const tl = film.timeline;
+      if (!tl) return;
+      const span = story.offsetHeight - innerHeight;
+      for (const ch of document.querySelectorAll('.chapter')) {
+        const at = tl.labels[ch.dataset.label] ?? 0;
+        // Centre the card a little after its chapter starts, in the viewport's middle.
+        ch.style.top = `${((at + 1500) / tl.duration) * span + innerHeight / 2}px`;
+      }
+    }
+    film.addEventListener('load', place);
+    addEventListener('resize', place);
+    addEventListener('scroll', () => { bar.style.width = `${film.progress * 100}%`; }, { passive: true });
+  </script>
+</body>
+</html>

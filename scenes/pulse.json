@@ -1,0 +1,23 @@
+{
+  "name": "pulse",
+  "loop": true,
+  "inputs": {"level":0,"bass":0,"mid":0,"high":0,"b0":0,"b1":0,"b2":0,"b3":0,"b4":0,"b5":0,"b6":0,"b7":0},
+  "nodes": [
+    {"id":"ring","type":"path","path":{"type":"circle","x":"50%","y":"38%","r":"27%"},"end":1,"pen":"","tail":".","color":"#5fc4e8","bind":{"opacity":{"input":"mid","range":[0.25,1]}}},
+    {"id":"core","type":"shape","shapes":["circle","star"],"x":"50%","y":"38%","size":"11%","color":{"hue":35,"sat":85,"light":62},"bind":{"scale":{"input":"bass","range":[0.75,1.9],"mode":"mul"},"morph":{"input":"high","range":[0,1]},"hue":{"input":"level","range":[0,-40],"mode":"add"}}},
+    {"id":"orbit","type":"follower","path":"ring","glyph":"@","trail":{"length":0.25,"steps":40},"color":"#f2b84b"},
+    {"id":"bar0","type":"rect","x":"6%","y":"97%","w":"9%","h":0,"ink":0.7,"color":{"hue":190,"sat":70,"light":62},"bind":{"h":{"input":"b0","range":[0,"38%"]},"y":{"input":"b0","range":[0,"-38%"],"mode":"add"}}},
+    {"id":"bar1","type":"rect","x":"17.5%","y":"97%","w":"9%","h":0,"ink":0.7,"color":{"hue":204,"sat":70,"light":62},"bind":{"h":{"input":"b1","range":[0,"38%"]},"y":{"input":"b1","range":[0,"-38%"],"mode":"add"}}},
+    {"id":"bar2","type":"rect","x":"29%","y":"97%","w":"9%","h":0,"ink":0.7,"color":{"hue":218,"sat":70,"light":62},"bind":{"h":{"input":"b2","range":[0,"38%"]},"y":{"input":"b2","range":[0,"-38%"],"mode":"add"}}},
+    {"id":"bar3","type":"rect","x":"40.5%","y":"97%","w":"9%","h":0,"ink":0.7,"color":{"hue":232,"sat":70,"light":62},"bind":{"h":{"input":"b3","range":[0,"38%"]},"y":{"input":"b3","range":[0,"-38%"],"mode":"add"}}},
+    {"id":"bar4","type":"rect","x":"52%","y":"97%","w":"9%","h":0,"ink":0.7,"color":{"hue":246,"sat":70,"light":62},"bind":{"h":{"input":"b4","range":[0,"38%"]},"y":{"input":"b4","range":[0,"-38%"],"mode":"add"}}},
+    {"id":"bar5","type":"rect","x":"63.5%","y":"97%","w":"9%","h":0,"ink":0.7,"color":{"hue":260,"sat":70,"light":62},"bind":{"h":{"input":"b5","range":[0,"38%"]},"y":{"input":"b5","range":[0,"-38%"],"mode":"add"}}},
+    {"id":"bar6","type":"rect","x":"75%","y":"97%","w":"9%","h":0,"ink":0.7,"color":{"hue":274,"sat":70,"light":62},"bind":{"h":{"input":"b6","range":[0,"38%"]},"y":{"input":"b6","range":[0,"-38%"],"mode":"add"}}},
+    {"id":"bar7","type":"rect","x":"86.5%","y":"97%","w":"9%","h":0,"ink":0.7,"color":{"hue":288,"sat":70,"light":62},"bind":{"h":{"input":"b7","range":[0,"38%"]},"y":{"input":"b7","range":[0,"-38%"],"mode":"add"}}},
+    {"id":"caption","type":"text","text":"kick . hats . bass . pad  --  all synthesised in the page","x":"50%","y":1,"align":"center","color":"#7a8aa0","bind":{"opacity":{"input":"level","range":[0.35,1]}}}
+  ],
+  "timeline": [
+    {"target":"core","rotate":[0,360],"duration":8000,"ease":"linear"},
+    {"target":"orbit","progress":[0,2],"duration":8000,"ease":"linear","at":0}
+  ]
+}

@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ASCII Motion · scene editor</title>
+  <link rel="stylesheet" href="editor.css">
+</head>
+<body>
+  <header>
+    <a class="logo" href="./">ascii<b>/</b>motion</a>
+    <span class="dim">editor</span>
+    <input id="sceneName" spellcheck="false" title="scene name">
+    <span class="group">
+      <select id="newScene" title="start from">
+        <option value="">new…</option>
+        <option value="intro">intro scene</option>
+          <option value="story">scroll story (clips)</option>
+          <option value="pulse">pulse (inputs)</option>
+          <option value="sand">sand</option>
+          <option value="cloth">cloth</option>
+        <option value="blank">blank</option>
+      </select>
+      <button id="open" title="open a .json scene">open</button>
+      <button id="save" title="download the scene as .json">save</button>
+      <button id="embed" title="copy an &lt;ascii-motion&gt; tag with the scene inline">copy embed</button>
+    </span>
+    <span class="group">
+      <button id="undo" title="undo (ctrl+z)">undo</button>
+      <button id="redo" title="redo (ctrl+shift+z)">redo</button>
+    </span>
+    <span class="group">
+      <select id="exportFmt" title="export format">
+        <option value="gif">gif</option>
+        <option value="webm">webm</option>
+        <option value="svg">svg</option>
+        <option value="txt">txt</option>
+      </select>
+      <button id="export">export</button>
+    </span>
+    <span id="status" class="dim"></span>
+    <input id="file" type="file" accept=".json,application/json" hidden>
+  </header>
+
+  <section id="left">
+    <h3>Nodes <span class="dim">(the top one draws on top)</span></h3>
+    <ol id="nodes"></ol>
+    <div class="row">
+      <select id="addType"></select>
+      <button id="addNode">+ node</button>
+    </div>
+    <h3 id="inspectTitle">Node</h3>
+    <div id="inspector" class="form"><p class="dim">Click something on the stage, or a node above.</p></div>
+  </section>
+
+  <main>
+    <div id="stageWrap">
+      <pre id="stage"></pre>
+      <div id="sel"></div>
+      <div id="error" hidden></div>
+    </div>
+    <div id="transport">
+      <button id="play" title="play / pause (space)">||</button>
+      <input id="scrub" type="range" min="0" max="1000" step="1" value="0">
+      <span id="time">0 / 0</span>
+      <select id="speed" title="playback rate">
+        <option value="0.25">x0.25</option>
+        <option value="0.5">x0.5</option>
+        <option value="1" selected>x1</option>
+        <option value="2">x2</option>
+      </select>
+    </div>
+    <div id="tracks">
+      <div id="ruler"></div>
+      <div id="rows"></div>
+      <div id="playhead"></div>
+    </div>
+  </main>
+
+  <section id="right">
+    <h3 id="entryTitle">Timeline entry</h3>
+    <div id="entry" class="form"><p class="dim">Click a row in the timeline below the stage.</p></div>
+    <div class="row">
+      <button id="addEntry" title="add a tween after the selected entry">+ tween</button>
+      <button id="addLabel" title="add a label after the selected entry">+ label</button>
+    </div>
+    <h3>Scene JSON <span id="jsonState" class="dim"></span></h3>
+    <textarea id="json" spellcheck="false"></textarea>
+    <p class="dim keys">space play · drag to move · arrows nudge (shift: 5) · del delete · esc deselect · ctrl+z undo</p>
+  </section>
+
+  <datalist id="eases"></datalist>
+  <script type="module" src="editor.js"></script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "name": "flock",
+  "loop": true,
+  "nodes": [
+    {"id": "lure", "type": "shape", "shapes": ["star"], "x": "20%", "y": "30%", "size": "4%", "color": "#f2b84b"},
+    {"id": "birds", "type": "flock", "x": "20%", "y": "30%", "count": 70, "attract": 0.6, "speed": 22, "duration": 12000, "color": "#9fd8a4"}
+  ],
+  "timeline": [
+    {"target": ["lure", "birds"], "x": ["20%", "80%", "75%", "25%", "20%"], "y": ["30%", "25%", "75%", "70%", "30%"], "duration": 9000, "ease": "inOutSine"},
+    {"target": "lure", "rotate": 720, "duration": 9000, "at": "<"},
+    {"target": "birds", "attract": -1.5, "duration": 300, "at": 4500},
+    {"target": "birds", "attract": 0.6, "duration": 1200, "at": 5600},
+    {"target": "lure", "scale": [1, 2.5, 1], "duration": 800, "at": 4500}
+  ]
+}

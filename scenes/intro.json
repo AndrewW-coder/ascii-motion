@@ -1,0 +1,38 @@
+{
+  "name": "intro",
+  "ramp": " .:-=+*#%@",
+  "loop": true,
+  "nodes": [
+    {"id": "ring", "type": "path", "path": {"type": "circle", "x": "50%", "y": "44%", "r": "36%"}, "color": "#f2b84b"},
+    {"id": "comet", "type": "follower", "path": "ring", "glyph": "@", "trail": {"length": 0.12, "steps": 40}, "color": "#ffe9a8"},
+    {"id": "blob", "type": "shape", "shapes": ["circle", "star", "heart"], "x": "50%", "y": "44%", "size": 0, "color": {"hue": 195, "sat": 70, "light": 62}},
+    {"id": "wipe", "type": "rect", "x": 0, "y": 0, "w": 0, "h": "100%", "visible": false},
+    {"id": "title", "type": "bigtext", "text": "ASCII", "x": "50%", "y": "44%", "rows": "26%", "maxWidth": "58%s", "blend": "difference", "mask": "wipe", "color": "#ffffff"},
+    {"id": "subtitle", "type": "text", "text": "a scene made of data", "x": "50%", "y": "90%", "align": "center", "scramble": {"from": "first", "settle": 4}, "color": "#9aa89a"},
+    {"id": "burst", "type": "particles", "x": "50%", "y": "44%", "count": 90, "speed": "45%", "gravity": 6, "color": "#ff7a59"},
+    {"id": "eraser", "type": "rect", "x": 0, "y": 0, "w": 0, "h": "100%", "blend": "erase"}
+  ],
+  "timeline": [
+    {"label": "ring"},
+    {"target": "ring", "end": [0, 1], "duration": 1400, "ease": "inOutQuad"},
+    {"target": "comet", "progress": [0, 1.25], "duration": 1700, "ease": "inOutQuad", "at": "ring"},
+    {"target": "comet", "opacity": 0, "duration": 1, "at": "<"},
+    {"label": "blob", "at": "ring+=900"},
+    {"target": "blob", "size": "20%", "ease": "spring(.45, 700)", "at": "blob"},
+    {"label": "title", "at": "+=100"},
+    {"target": "wipe", "w": "100%", "duration": 900, "ease": "inOutExpo", "at": "title"},
+    {"target": "title.letters", "y": [-4, 0], "duration": 700, "ease": "outBounce", "delay": {"stagger": 90}, "at": "title"},
+    {"target": "subtitle", "reveal": 1, "duration": 1200, "ease": "linear", "at": "title+=500"},
+    {"label": "star", "at": "+=300"},
+    {"target": "blob", "morph": 1, "hue": 45, "rotate": [0, 72], "ease": "spring(.5, 800)", "at": "star"},
+    {"label": "heart", "at": "+=500"},
+    {"target": "blob", "morph": 2, "hue": 350, "rotate": 0, "scale": [{"to": 1.15, "duration": 250}, {"to": 1, "duration": 600}], "ease": "outElastic(1, .5)", "duration": 1000, "at": "heart"},
+    {"target": "burst", "progress": [0, 1], "duration": 1400, "ease": "linear", "at": "heart"},
+    {"target": "title.letters", "y": [{"to": -1.5, "duration": 200, "ease": "outQuad"}, {"to": 0, "duration": 500, "ease": "outBounce"}], "delay": {"stagger": 60, "from": "center"}, "at": "heart"},
+    {"label": "out", "at": "+=1400"},
+    {"target": "subtitle", "reveal": 0, "duration": 600, "ease": "linear", "at": "out"},
+    {"target": "ring", "start": 1, "duration": 900, "ease": "inOutQuad", "at": "out"},
+    {"target": "eraser", "w": "100%", "duration": 1100, "ease": "inOutExpo", "at": "out+=300"},
+    {"wait": 500}
+  ]
+}
