@@ -76,9 +76,14 @@ scenes/        scene files (JSON)
 app.js         the stage: clock, scrubber, labels, input, resizing, export
 editor.html    the scene editor (editor.js, editor.css)
 embed.html     <ascii-motion> examples
+mirror.html    site to ascii: type a link, get the page redrawn in characters (mirror.js, mirror.css)
 cli.mjs        play in a terminal, export to files
 test/          node motion/test/engine.test.mjs
 ```
+
+## Site to ascii
+
+Open `mirror.html` (linked from the gallery header as *site → ascii*) and type a web address. A static page can't read another site's HTML, so it asks a screenshot service (WordPress mShots, then thum.io) for a picture of the page and redraws it in characters: the more a cell differs from the page's background colour, the denser its character. Styles: mono, colour (each character keeps the page's colour) and fine (a 70-step ramp); 80 to 200 columns; *copy text* puts the plain characters on the clipboard. A site that hasn't been screenshotted before takes a few seconds.
 
 ## Scene editor
 

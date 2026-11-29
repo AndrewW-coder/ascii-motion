@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ASCII Motion · site to ascii</title>
+  <link rel="stylesheet" href="mirror.css">
+</head>
+<body>
+  <header>
+    <a class="logo" href="./">ascii<b>/</b>motion</a>
+    <span class="dim">site → ascii</span>
+    <a class="back" href="./">&lt; gallery</a>
+  </header>
+
+  <main>
+    <form id="mirror-form" autocomplete="off">
+      <label for="mirror-url" class="prompt">url&gt;</label>
+      <input id="mirror-url" type="text" inputmode="url" spellcheck="false" placeholder="example.com" aria-label="web address to turn into ascii">
+      <button id="mirror-go" type="submit">convert</button>
+    </form>
+    <div class="presets">
+      <span class="dim">try:</span>
+      <button type="button" data-url="https://en.wikipedia.org/wiki/ASCII_art">wikipedia</button>
+      <button type="button" data-url="https://github.com">github</button>
+      <button type="button" data-url="https://news.ycombinator.com">hacker news</button>
+      <button type="button" data-url="https://andreww-coder.github.io/ascii-motion/">this site</button>
+    </div>
+
+    <section class="panel">
+      <div class="bar">
+        <span id="mirror-title" class="dim">no site yet</span>
+        <span class="group">
+          <select id="mirror-cols" title="characters per line">
+            <option value="80">80 cols</option>
+            <option value="120" selected>120 cols</option>
+            <option value="160">160 cols</option>
+            <option value="200">200 cols</option>
+          </select>
+          <select id="mirror-mode" title="style">
+            <option value="mono">mono</option>
+            <option value="color">colour</option>
+            <option value="fine">fine</option>
+          </select>
+          <button id="mirror-copy" type="button" disabled title="copy the characters as plain text">copy text</button>
+        </span>
+      </div>
+      <pre id="mirror-out" aria-live="off"></pre>
+      <div class="bar">
+        <span id="mirror-status" class="dim">type a web address above; the page is screenshotted and redrawn in characters</span>
+        <a id="mirror-open" href="#" target="_blank" rel="noopener noreferrer" hidden>open site ↗</a>
+      </div>
+    </section>
+
+    <p class="hint">A static page can't read another site's HTML, so this asks a screenshot service
+      (<a href="https://s0.wp.com/mshots/v1/" target="_blank" rel="noopener">WordPress mShots</a>, then
+      <a href="https://www.thum.io/" target="_blank" rel="noopener">thum.io</a>) for a picture and samples it
+      cell by cell. The address you enter is sent to those services. A new site can take a few seconds.</p>
+  </main>
+
+  <script type="module" src="mirror.js"></script>
+</body>
+</html>
