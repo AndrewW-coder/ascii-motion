@@ -83,7 +83,7 @@ test/          node motion/test/engine.test.mjs
 
 ## Site to ascii
 
-Open `mirror.html` (linked from the gallery header as *site → ascii*) and type a web address. A static page can't read another site's HTML, so it asks a screenshot service (WordPress mShots, then thum.io) for a picture of the page and redraws it in characters: the more a cell differs from the page's background colour, the denser its character. Styles: mono, colour (each character keeps the page's colour) and fine (a 70-step ramp); 80 to 200 columns; *copy text* puts the plain characters on the clipboard. A site that hasn't been screenshotted before takes a few seconds.
+Open `mirror.html` (linked from the gallery header as *site → ascii*) and type a web address. A static page can't read another site's HTML, so it asks a screenshot service (WordPress mShots, then thum.io) for a picture of the page and redraws it in characters: the more a cell differs from the page's background colour, the denser its character. Styles: true colour (the default: every cell takes the page's own background and ink colours, and the printable character whose shape best matches the cell's 4 × 8 sub-pixels, so edges, boxes and text strokes line up; drawn on a canvas), mono, colour (each character keeps the page's colour) and fine (a 70-step ramp); 80 to 320 columns; *copy text* puts the plain characters on the clipboard. A site that hasn't been screenshotted before takes a few seconds.
 
 ## Scene editor
 

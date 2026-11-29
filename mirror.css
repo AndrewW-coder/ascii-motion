@@ -70,3 +70,6 @@ input:focus, select:focus, button:focus-visible { outline: none; border-color: v
   main { padding: 14px 10px 30px; }
   #mirror-out { min-height: 200px; }
 }
+#mirror-canvas { display: block; width: 100%; background: var(--bg); }
+#mirror-canvas[hidden] { display: none; }
+#mirror-out[hidden] { display: none; }

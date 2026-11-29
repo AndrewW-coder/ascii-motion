@@ -19,11 +19,11 @@ if (form) init();
 function init() {
     const input = $('mirror-url'), out = $('mirror-out'), status = $('mirror-status');
     const title = $('mirror-title'), open = $('mirror-open'), copy = $('mirror-copy');
-    const colsSel = $('mirror-cols'), modeSel = $('mirror-mode'), go = $('mirror-go');
+    const colsSel = $('mirror-cols'), modeSel = $('mirror-mode'), go = $('mirror-go'), cv = $('mirror-canvas');
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
     const isStill = () => reduced.matches;
     let token = 0, shot = null, text = '';
-    if (out.clientWidth < 600) colsSel.value = '80'; // phones: fewer, bigger characters
+    colsSel.value = out.clientWidth < 600 ? '80' : '160'; // phones: fewer, bigger characters
 
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const say = (msg, kind = '') => { status.textContent = msg; status.dataset.kind = kind; };
@@ -146,13 +146,158 @@ function init() {
         }
     }
 
+    // ---- true colour: each cell gets its own background and ink colour, and the character whose
+    // shape best matches what is inside the cell (an edge, a corner, a stroke of a letter) ----
+    const SW = 4, SH = 8; // each cell is sampled as a 4 × 8 grid
+    let glyphs = null;
+    // How much of each of the 4 × 8 sub-cells every printable character covers, in this font.
+    function glyphSet() {
+        if (glyphs) return glyphs;
+        const family = getComputedStyle(out).fontFamily, fs = 64;
+        const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true });
+        g.font = `${fs}px ${family}`;
+        const cw = g.measureText('M').width / fs;
+        const W = Math.round(cw * fs), H = Math.round(1.2 * fs);
+        c.width = W; c.height = H;
+        g.font = `${fs}px ${family}`; g.textBaseline = 'middle'; g.fillStyle = '#fff';
+        const chars = [], masks = [], area = (W / SW) * (H / SH);
+        for (let k = 32; k < 127; k++) {
+            const ch = String.fromCharCode(k);
+            g.clearRect(0, 0, W, H);
+            g.fillText(ch, 0, H / 2);
+            const d = g.getImageData(0, 0, W, H).data, m = new Float32Array(SW * SH);
+            for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+                m[Math.min(SH - 1, ((y * SH) / H) | 0) * SW + Math.min(SW - 1, ((x * SW) / W) | 0)] += d[(y * W + x) * 4 + 3] / 255;
+            }
+            for (let i = 0; i < m.length; i++) m[i] /= area;
+            chars.push(ch); masks.push(m);
+        }
+        return (glyphs = { chars, masks, cw, family });
+    }
+
+    function convertTrue(img, cols) {
+        const { chars, masks, cw } = glyphSet();
+        const aspect = 1.2 / cw;
+        const rows = Math.max(1, Math.round((cols * img.height) / img.width / aspect));
+        const w = cols * SW, h = rows * SH;
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, w, h);
+        const px = ctx.getImageData(0, 0, w, h).data;
+        const n = cols * rows, code = new Uint8Array(n), bgc = new Uint8Array(n * 3), fgc = new Uint8Array(n * 3);
+        const p = new Float32Array(SW * SH * 3), m = new Float32Array(SW * SH), side = new Uint8Array(SW * SH);
+        const plain = [];
+        for (let cy = 0; cy < rows; cy++) {
+            let line = '';
+            for (let cx = 0; cx < cols; cx++) {
+                // The cell's sub-pixels, and its two main colours (2-means from the darkest and lightest).
+                let lo = 0, hi = 0, loL = 1e9, hiL = -1;
+                for (let sy = 0, s = 0; sy < SH; sy++) for (let sx = 0; sx < SW; sx++, s++) {
+                    const o = ((cy * SH + sy) * w + cx * SW + sx) * 4;
+                    p[s * 3] = px[o]; p[s * 3 + 1] = px[o + 1]; p[s * 3 + 2] = px[o + 2];
+                    const l = 0.3 * px[o] + 0.59 * px[o + 1] + 0.11 * px[o + 2];
+                    if (l < loL) { loL = l; lo = s; }
+                    if (l > hiL) { hiL = l; hi = s; }
+                }
+                const a = [p[lo * 3], p[lo * 3 + 1], p[lo * 3 + 2]], b = [p[hi * 3], p[hi * 3 + 1], p[hi * 3 + 2]];
+                let na = 0;
+                for (let it = 0; it < 3; it++) {
+                    const sa = [0, 0, 0], sb = [0, 0, 0];
+                    na = 0;
+                    for (let s = 0; s < SW * SH; s++) {
+                        const da = (p[s * 3] - a[0]) ** 2 + (p[s * 3 + 1] - a[1]) ** 2 + (p[s * 3 + 2] - a[2]) ** 2;
+                        const db = (p[s * 3] - b[0]) ** 2 + (p[s * 3 + 1] - b[1]) ** 2 + (p[s * 3 + 2] - b[2]) ** 2;
+                        side[s] = da <= db ? 0 : 1;
+                        const t = side[s] ? sb : sa;
+                        t[0] += p[s * 3]; t[1] += p[s * 3 + 1]; t[2] += p[s * 3 + 2];
+                        if (!side[s]) na++;
+                    }
+                    const nb = SW * SH - na;
+                    if (na) for (let k = 0; k < 3; k++) a[k] = sa[k] / na;
+                    if (nb) for (let k = 0; k < 3; k++) b[k] = sb[k] / nb;
+                }
+                // The colour covering more of the cell is its background; the other is the ink.
+                const [bg, fg] = na >= SW * SH - na ? [a, b] : [b, a];
+                const i = cy * cols + cx;
+                for (let k = 0; k < 3; k++) { bgc[i * 3 + k] = bg[k]; fgc[i * 3 + k] = fg[k]; }
+                const d = [fg[0] - bg[0], fg[1] - bg[1], fg[2] - bg[2]], dd = d[0] ** 2 + d[1] ** 2 + d[2] ** 2;
+                if (dd < 24 * 24) { code[i] = 0; line += ' '; continue; } // flat: just the colour
+                // How far each sub-pixel is from background towards ink, then the closest glyph.
+                for (let s = 0; s < SW * SH; s++) {
+                    const t = ((p[s * 3] - bg[0]) * d[0] + (p[s * 3 + 1] - bg[1]) * d[1] + (p[s * 3 + 2] - bg[2]) * d[2]) / dd;
+                    m[s] = t < 0 ? 0 : t > 1 ? 1 : t;
+                }
+                let best = 0, bestE = Infinity;
+                for (let gI = 0; gI < masks.length; gI++) {
+                    const gm = masks[gI];
+                    let e = 0;
+                    for (let s = 0; s < SW * SH && e < bestE; s++) e += (m[s] - gm[s]) ** 2;
+                    if (e < bestE) { bestE = e; best = gI; }
+                }
+                code[i] = best;
+                line += chars[best];
+            }
+            plain.push(line);
+        }
+        return { cols, rows, aspect, code, bgc, fgc, plain, chars, cw, truecolor: true };
+    }
+
+    // Size the canvas to the panel and draw rows [from, to).
+    function sizeCanvas(frame) {
+        const dpr = window.devicePixelRatio || 1;
+        const cssW = cv.parentElement.clientWidth;
+        const cellW = (cssW * dpr) / frame.cols, cellH = cellW * frame.aspect;
+        cv.width = Math.round(cssW * dpr);
+        cv.height = Math.round(frame.rows * cellH);
+        cv.style.height = `${cv.height / dpr}px`;
+        frame.cellW = cellW; frame.cellH = cellH;
+    }
+    function paintRows(frame, from, to) {
+        const g = cv.getContext('2d');
+        const { cols, code, bgc, fgc, chars, cellW, cellH, cw } = frame;
+        g.font = `${cellW / cw}px ${glyphs.family}`;
+        g.textBaseline = 'middle';
+        const rgb = (arr, i) => `rgb(${arr[i * 3]},${arr[i * 3 + 1]},${arr[i * 3 + 2]})`;
+        for (let y = from; y < to; y++) {
+            for (let x = 0; x < cols; x++) {
+                const i = y * cols + x;
+                g.fillStyle = rgb(bgc, i);
+                g.fillRect(Math.floor(x * cellW), Math.floor(y * cellH), Math.ceil(cellW) + 1, Math.ceil(cellH) + 1);
+            }
+            for (let x = 0; x < cols; x++) {
+                const i = y * cols + x;
+                if (!code[i]) continue;
+                g.fillStyle = rgb(fgc, i);
+                g.fillText(chars[code[i]], x * cellW, y * cellH + cellH / 2);
+            }
+        }
+    }
+    async function revealCanvas(frame, mine) {
+        sizeCanvas(frame);
+        if (isStill()) { paintRows(frame, 0, frame.rows); return; }
+        const start = performance.now(), dur = Math.min(1400, 300 + frame.rows * 14);
+        let done = 0;
+        while (mine === token && done < frame.rows) {
+            const k = Math.min(frame.rows, Math.ceil(((performance.now() - start) / dur) * frame.rows));
+            paintRows(frame, done, k);
+            done = k;
+            await new Promise(requestAnimationFrame);
+        }
+    }
+
+    let frameNow = null;
     async function render(mine) {
         if (!shot) return;
-        const frame = convert(shot.img, +colsSel.value, modeSel.value);
+        const mode = modeSel.value, truecolor = mode === 'true';
+        out.hidden = truecolor; cv.hidden = !truecolor;
+        const frame = truecolor ? convertTrue(shot.img, +colsSel.value) : convert(shot.img, +colsSel.value, mode);
+        frameNow = frame;
         text = frame.plain.join('\n');
         copy.disabled = false;
         say(`${frame.cols} × ${frame.rows} characters · from ${shot.provider}`, 'ok');
-        await reveal(frame, mine);
+        await (truecolor ? revealCanvas(frame, mine) : reveal(frame, mine));
     }
 
     async function run(raw) {
@@ -164,7 +309,7 @@ function init() {
         title.textContent = host; title.classList.remove('dim');
         open.href = url; open.hidden = false;
         copy.disabled = true; go.disabled = true;
-        out.innerHTML = ''; out.style.background = '';
+        out.innerHTML = ''; out.style.background = ''; out.hidden = false; cv.hidden = true;
         say(`asking for a screenshot of ${host}…`);
         let got = null;
         try { got = await screenshot(url, mine); } finally { if (mine === token) go.disabled = false; }
@@ -183,5 +328,8 @@ function init() {
         catch { say('your browser blocked the clipboard', 'error'); }
     });
     // Keep the characters filling the width when the panel resizes.
-    new ResizeObserver(() => { if (shot) fit(+colsSel.value); }).observe(out);
+    new ResizeObserver(() => {
+        if (!frameNow) return;
+        if (frameNow.truecolor) { sizeCanvas(frameNow); paintRows(frameNow, 0, frameNow.rows); } else fit(+colsSel.value);
+    }).observe(out.parentElement);
 }

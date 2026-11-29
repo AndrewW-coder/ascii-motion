@@ -33,11 +33,14 @@
         <span class="group">
           <select id="mirror-cols" title="characters per line">
             <option value="80">80 cols</option>
-            <option value="120" selected>120 cols</option>
+            <option value="120">120 cols</option>
             <option value="160">160 cols</option>
             <option value="200">200 cols</option>
+            <option value="240">240 cols</option>
+            <option value="320">320 cols</option>
           </select>
           <select id="mirror-mode" title="style">
+            <option value="true">true colour</option>
             <option value="mono">mono</option>
             <option value="color">colour</option>
             <option value="fine">fine</option>
@@ -46,6 +49,7 @@
         </span>
       </div>
       <pre id="mirror-out" aria-live="off"></pre>
+      <canvas id="mirror-canvas" hidden></canvas>
       <div class="bar">
         <span id="mirror-status" class="dim">type a web address above; the page is screenshotted and redrawn in characters</span>
         <a id="mirror-open" href="#" target="_blank" rel="noopener noreferrer" hidden>open site ↗</a>
