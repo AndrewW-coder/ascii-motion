@@ -48,10 +48,9 @@
           <button id="mirror-copy" type="button" disabled title="copy the characters as plain text">copy text</button>
         </span>
       </div>
-      <pre id="mirror-out" aria-live="off"></pre>
-      <canvas id="mirror-canvas" hidden></canvas>
+      <canvas id="mirror-canvas" tabindex="0" aria-label="the site drawn in characters; scroll, drag or use the arrow keys"></canvas>
       <div class="bar">
-        <span id="mirror-status" class="dim">type a web address above; the page is screenshotted and redrawn in characters</span>
+        <span id="mirror-status" class="dim">type a web address above; the whole page is screenshotted and redrawn in characters</span>
         <a id="mirror-open" href="#" target="_blank" rel="noopener noreferrer" hidden>open site ↗</a>
       </div>
     </section>
