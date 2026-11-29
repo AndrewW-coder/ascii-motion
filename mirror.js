@@ -2,7 +2,7 @@
 // A static page can't load another site's HTML (CORS), so ask a screenshot service for a full-length
 // picture of it and sample that picture cell by cell. Rows are converted only when they scroll into
 // view, so long pages stay quick. The characters are alive: they decode as rows arrive, twinkle
-// while idle, smear sideways when you scroll fast, and a lens under the cursor shows more detail.
+// while idle, and smear sideways when you scroll fast.
 
 const RAMPS = { mono: ' .:-=+*#%@', color: ' .:-=+*#%@', fine: " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$" };
 
@@ -17,9 +17,6 @@ const PROVIDERS = [
 const SW = 4, SH = 8;       // each cell is sampled as a 4 × 8 grid of sub-pixels
 const CHUNK = 24;           // rows converted at a time
 const MAX_ROWS = 2000;      // very long pages are cut here
-// The lens zooms until a lens cell covers about this many source pixels, so a letter of body text
-// (about 7 px wide) spans four or so characters and can be read.
-const LENS_PX = 1.7;
 const AMBER = 0xe0b664, PAGE = 0x0d0e0f;
 
 const $ = (id) => document.getElementById(id);
@@ -231,7 +228,7 @@ function init() {
 
     // ---- the view ----
     const view = { dpr: 1, cellW: 1, cellH: 1, rowsShown: 1 };
-    let pos = 0, target = 0, vel = 0, fling = false, speed = 0, drag = null, lens = null;
+    let pos = 0, target = 0, vel = 0, fling = false, speed = 0, drag = null;
     const maxScroll = () => (doc ? Math.max(0, doc.rows - view.rowsShown) : 0);
 
     function sizeView() {
@@ -300,31 +297,6 @@ function init() {
             g.fillStyle = 'rgba(242,184,75,.65)';
             g.fillRect(cv.width - 4 * view.dpr, y, 3 * view.dpr, h);
         }
-        if (lens && !drag) drawLens(g, d);
-    }
-
-    // The lens: the area under the cursor, re-sampled several times finer, in a circle.
-    const lensCells = { code: new Uint8Array(0), fg: new Uint32Array(0), bg: new Uint32Array(0), born: -1 };
-    function drawLens(g, d) {
-        const { cellW, cellH, dpr } = view;
-        const R = Math.min(150, cv.clientWidth * 0.24) * dpr;
-        const cx = lens.x * dpr, cy = lens.y * dpr;
-        const nC = Math.ceil((2 * R) / cellW) + 2, nR = Math.ceil((2 * R) / cellH) + 2;
-        // the source point under the cursor, and the size of one lens cell in the source
-        const sx = (cx / cellW) * d.srcCellW, sy = (pos + cy / cellH) * d.srcCellH;
-        const zoom = clamp(d.srcCellW / LENS_PX, 2, 6), zw = d.srcCellW / zoom, zh = d.srcCellH / zoom;
-        const w = nC * SW, px = sample(d.img, sx - (nC / 2) * zw, sy - (nR / 2) * zh, nC * zw, nR * zh, w, nR * SH);
-        if (lensCells.code.length < nC * nR) {
-            lensCells.code = new Uint8Array(nC * nR); lensCells.fg = new Uint32Array(nC * nR); lensCells.bg = new Uint32Array(nC * nR);
-        }
-        for (let ry = 0; ry < nR; ry++) for (let x = 0; x < nC; x++) convertCell(px, w, x, ry, d, lensCells, ry * nC + x);
-        g.save();
-        g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.clip();
-        const x0 = cx - (nC / 2) * cellW, y0 = cy - (nR / 2) * cellH;
-        for (let ry = 0; ry < nR; ry++) drawCells(g, nC, ry, lensCells, ry, x0, y0 + ry * cellH, true, 0, 0, d, 0);
-        g.restore();
-        g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2);
-        g.lineWidth = 1.5 * dpr; g.strokeStyle = '#f2b84b'; g.stroke();
     }
 
     // ---- the loop: runs while the view is on screen ----
@@ -385,16 +357,12 @@ function init() {
         wake();
     });
     cv.addEventListener('pointermove', (e) => {
-        if (!doc) return;
-        const r = cv.getBoundingClientRect();
-        lens = e.pointerType === 'mouse' && !drag ? { x: e.clientX - r.left, y: e.clientY - r.top } : null;
-        if (drag) {
-            const rowPx = view.cellH / view.dpr;
-            target = clamp(drag.start - (e.clientY - drag.y) / rowPx, 0, maxScroll());
-            const dt = Math.max(1, e.timeStamp - drag.lastT);
-            vel = vel * 0.5 + (-(e.clientY - drag.lastY) / rowPx / dt) * 0.5;
-            drag.lastY = e.clientY; drag.lastT = e.timeStamp;
-        }
+        if (!doc || !drag) return;
+        const rowPx = view.cellH / view.dpr;
+        target = clamp(drag.start - (e.clientY - drag.y) / rowPx, 0, maxScroll());
+        const dt = Math.max(1, e.timeStamp - drag.lastT);
+        vel = vel * 0.5 + (-(e.clientY - drag.lastY) / rowPx / dt) * 0.5;
+        drag.lastY = e.clientY; drag.lastT = e.timeStamp;
         wake();
     });
     const release = (e) => {
@@ -408,7 +376,6 @@ function init() {
     };
     cv.addEventListener('pointerup', release);
     cv.addEventListener('pointercancel', release);
-    cv.addEventListener('pointerleave', () => { lens = null; wake(); });
 
     // ---- loading ----
     function render() {
@@ -420,7 +387,7 @@ function init() {
         fling = false;
         copy.disabled = false;
         const cut = doc.rows === MAX_ROWS ? ' (cut short)' : '';
-        say(`${doc.cols} × ${doc.rows} characters${cut} · from ${shot.provider} · scroll or drag${matchMedia('(hover: hover)').matches ? ', hover to magnify' : ''}`, 'ok');
+        say(`${doc.cols} × ${doc.rows} characters${cut} · from ${shot.provider} · scroll or drag`, 'ok');
         wake();
     }
 
