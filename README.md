@@ -83,7 +83,18 @@ test/          node motion/test/engine.test.mjs
 
 ## Site to ascii
 
-Open `mirror.html` (linked from the gallery header as *site → ascii*) and type a web address. A static page can't read another site's HTML, so it asks a screenshot service for a full-length picture of the page (thum.io's full-page mode, then WordPress mShots, which stops at 3072 px) and redraws it in characters on a canvas. Scroll it with the wheel, arrow keys or by dragging (with a fling); rows are converted only as they come into view, so long pages stay quick (pages over 2000 rows are cut). The characters move: rows decode out of noise as they arrive, a few cells twinkle while idle, and fast scrolling smears rows sideways (all off under reduced motion). Styles: true colour (the default: every cell takes the page's own background and ink colours, and the printable character whose shape best matches the cell's 4 × 8 sub-pixels), mono, colour and fine (a 70-step ramp); 80 to 320 columns; *copy text* puts every row's plain characters on the clipboard. A site that hasn't been screenshotted before takes a few seconds.
+Open `mirror.html` (linked from the gallery header as *site → ascii*) and type a web address. The page keeps its own text, links and layout; only its pictures are redrawn in characters.
+
+- **Reading the page:** a static page can't read another site's HTML, so it fetches the rendered page through r.jina.ai and shows it in a sandboxed frame with its scripts removed. Anything the site draws with scripts (canvases, for example) stays blank.
+- **Pictures:** images, inline SVGs and CSS background images are converted as they scroll into view. Each one is read from its own host, or through images.weserv.nl when the host refuses. Pictures that can't be read become a `+--+` box with their alt text.
+- **Links:** clicking a link opens the next page here, and in-page links scroll.
+- **Controls:**
+  - *Size* sets the character size in pictures: fine, medium or coarse.
+  - *Style* is true colour, mono, colour or fine. True colour, the default, gives every cell the picture's own background and ink colours, plus the printable character whose shape best matches the cell's 4 × 8 sub-pixels. Fine uses a 70-step ramp.
+- **Fallback:** if the page can't be read at all, it falls back to a full-length screenshot drawn entirely in characters on a canvas.
+  - The screenshot comes from thum.io, then WordPress mShots.
+  - Scroll it with the wheel, the arrow keys or by dragging.
+  - Rows decode out of noise as they arrive. This is off under reduced motion.
 
 ## Scene editor
 

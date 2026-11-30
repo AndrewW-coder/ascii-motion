@@ -31,13 +31,10 @@
       <div class="bar">
         <span id="mirror-title" class="dim">no site yet</span>
         <span class="group">
-          <select id="mirror-cols" title="characters per line">
-            <option value="80">80 cols</option>
-            <option value="120">120 cols</option>
-            <option value="160">160 cols</option>
-            <option value="200">200 cols</option>
-            <option value="240">240 cols</option>
-            <option value="320">320 cols</option>
+          <select id="mirror-size" title="character size in the pictures">
+            <option value="4">fine</option>
+            <option value="6" selected>medium</option>
+            <option value="9">coarse</option>
           </select>
           <select id="mirror-mode" title="style">
             <option value="true">true colour</option>
@@ -45,20 +42,23 @@
             <option value="color">colour</option>
             <option value="fine">fine</option>
           </select>
-          <button id="mirror-copy" type="button" disabled title="copy the characters as plain text">copy text</button>
         </span>
       </div>
+      <iframe id="mirror-frame" sandbox="allow-same-origin" title="the site, with its pictures drawn in characters" hidden></iframe>
       <canvas id="mirror-canvas" tabindex="0" aria-label="the site drawn in characters; scroll, drag or use the arrow keys"></canvas>
       <div class="bar">
-        <span id="mirror-status" class="dim">type a web address above; the whole page is screenshotted and redrawn in characters</span>
+        <span id="mirror-status" class="dim">type a web address above; the page keeps its own text and its pictures are redrawn in characters</span>
         <a id="mirror-open" href="#" target="_blank" rel="noopener noreferrer" hidden>open site ↗</a>
       </div>
     </section>
 
-    <p class="hint">A static page can't read another site's HTML, so this asks a screenshot service
-      (<a href="https://s0.wp.com/mshots/v1/" target="_blank" rel="noopener">WordPress mShots</a>, then
-      <a href="https://www.thum.io/" target="_blank" rel="noopener">thum.io</a>) for a picture and samples it
-      cell by cell. The address you enter is sent to those services. A new site can take a few seconds.</p>
+    <p class="hint">A static page can't read another site's HTML, so this fetches it through
+      <a href="https://jina.ai/reader/" target="_blank" rel="noopener">r.jina.ai</a> and shows it without its scripts. Pictures are read
+      from their own host or through <a href="https://wsrv.nl/" target="_blank" rel="noopener">images.weserv.nl</a>, and links open
+      the next page here. If the page can't be read, it falls back to a screenshot
+      (<a href="https://www.thum.io/" target="_blank" rel="noopener">thum.io</a>, then
+      <a href="https://s0.wp.com/mshots/v1/" target="_blank" rel="noopener">WordPress mShots</a>) drawn entirely in characters.
+      The address you enter is sent to those services.</p>
   </main>
 
   <script type="module" src="mirror.js"></script>
