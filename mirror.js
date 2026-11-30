@@ -310,7 +310,9 @@ function init() {
         if (!doc) return;
         const dpr = window.devicePixelRatio || 1, cssW = cv.parentElement.clientWidth;
         const cellCss = cssW / doc.cols, cellHCss = cellCss * doc.aspect;
-        const cssH = Math.max(200, Math.min(doc.rows * cellHCss, window.innerHeight * (cssW < 600 ? 0.6 : 0.72)));
+        // As tall as the window allows, after the bars above and below it.
+        const chrome = cv.parentElement.offsetHeight - cv.offsetHeight;
+        const cssH = Math.max(200, Math.min(doc.rows * cellHCss, window.innerHeight - chrome - 12));
         cv.width = Math.round(cssW * dpr); cv.height = Math.round(cssH * dpr);
         cv.style.height = `${cssH}px`;
         Object.assign(view, { dpr, cellW: cellCss * dpr, cellH: cellHCss * dpr, rowsShown: cssH / cellHCss });
@@ -1095,12 +1097,15 @@ function init() {
 
     // ---- loading ----
     const colsNow = () => clamp(Math.round(cv.parentElement.clientWidth / +sizeSel.value), 40, 360);
+    let bringIn = false;
     function show(d) {
         const frac = doc && doc.rows > 1 ? pos / doc.rows : 0;
         doc = d;
         sizeView();
         pos = target = clamp(frac * doc.rows, 0, maxScroll());
         fling = false;
+        // A newly opened site brings the whole viewer into the window.
+        if (bringIn) { bringIn = false; cv.parentElement.scrollIntoView({ block: 'start', behavior: isStill() ? 'auto' : 'smooth' }); }
         if (rippleNext) { trans = { phase: 'in', t0: performance.now(), ...rippleNext }; rippleNext = null; }
         wake();
     }
@@ -1135,6 +1140,7 @@ function init() {
         title.textContent = host; title.classList.remove('dim');
         open.href = url; open.hidden = false;
         go.disabled = true;
+        bringIn = true;
         // Ripple from the click (or the middle): the old page dissolves now, the new one opens when it's ready.
         const from = at ?? { u: 0.5, v: 0.5 }, old = doc ?? trans?.old;
         if (fx.ripple && !isStill()) {
@@ -1170,6 +1176,7 @@ function init() {
     sizeSel.addEventListener('change', render);
     modeSel.addEventListener('change', render);
     new ResizeObserver(() => { sizeView(); wake(); }).observe(cv.parentElement);
+    window.addEventListener('resize', () => { sizeView(); wake(); });
     new IntersectionObserver(([e]) => { visible = e.isIntersecting; wake(); }).observe(cv);
     document.addEventListener('visibilitychange', wake);
     reduced.addEventListener('change', wake);

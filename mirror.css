@@ -23,7 +23,7 @@ header {
 .back { margin-left: auto; color: var(--dim); text-decoration: none; }
 .back:hover { color: var(--accent); }
 
-main { max-width: 1200px; margin: 0 auto; padding: 20px 16px 40px; }
+main { margin: 0 auto; padding: 20px 16px 40px; }
 
 button, select, input {
   font: inherit; background: var(--panel); color: var(--fg);
