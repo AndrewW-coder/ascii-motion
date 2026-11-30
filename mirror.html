@@ -22,7 +22,7 @@
     <div class="presets">
       <span class="dim">try:</span>
       <button type="button" data-url="https://en.wikipedia.org/wiki/ASCII_art">wikipedia</button>
-      <button type="button" data-url="https://github.com">github</button>
+      <button type="button" data-url="https://developer.mozilla.org/en-US/">mdn</button>
       <button type="button" data-url="https://news.ycombinator.com">hacker news</button>
       <button type="button" data-url="https://andreww-coder.github.io/ascii-motion/">this site</button>
     </div>
@@ -31,7 +31,7 @@
       <div class="bar">
         <span id="mirror-title" class="dim">no site yet</span>
         <span class="group">
-          <select id="mirror-size" title="character size in the pictures">
+          <select id="mirror-size" title="character size">
             <option value="4">fine</option>
             <option value="6" selected>medium</option>
             <option value="9">coarse</option>
@@ -44,17 +44,18 @@
           </select>
         </span>
       </div>
-      <iframe id="mirror-frame" sandbox="allow-same-origin" title="the site, with its pictures drawn in characters" hidden></iframe>
+      <iframe id="mirror-frame" sandbox="allow-same-origin" title="the site, laid out off-screen to be drawn in characters" aria-hidden="true" tabindex="-1"></iframe>
       <canvas id="mirror-canvas" tabindex="0" aria-label="the site drawn in characters; scroll, drag or use the arrow keys"></canvas>
       <div class="bar">
-        <span id="mirror-status" class="dim">type a web address above; the page keeps its own text and its pictures are redrawn in characters</span>
+        <span id="mirror-status" class="dim">type a web address above; the page is redrawn in characters, keeping its own text</span>
         <a id="mirror-open" href="#" target="_blank" rel="noopener noreferrer" hidden>open site ↗</a>
       </div>
     </section>
 
     <p class="hint">A static page can't read another site's HTML, so this fetches it through
-      <a href="https://jina.ai/reader/" target="_blank" rel="noopener">r.jina.ai</a> and shows it without its scripts. Pictures are read
-      from their own host or through <a href="https://wsrv.nl/" target="_blank" rel="noopener">images.weserv.nl</a>, and links open
+      <a href="https://jina.ai/reader/" target="_blank" rel="noopener">r.jina.ai</a> and lays it out, without its scripts, in a monospace font:
+      its text is kept letter for letter, and its boxes, lines and pictures are drawn in characters. Pictures are read
+      from their own host or through <a href="https://wsrv.nl/" target="_blank" rel="noopener">images.weserv.nl</a>. Click a link to open
       the next page here. If the page can't be read, it falls back to a screenshot
       (<a href="https://www.thum.io/" target="_blank" rel="noopener">thum.io</a>, then
       <a href="https://s0.wp.com/mshots/v1/" target="_blank" rel="noopener">WordPress mShots</a>) drawn entirely in characters.

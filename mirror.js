@@ -1,8 +1,9 @@
 // Site to ASCII: paste a link, then scroll through the whole site redrawn in characters.
-// A static page can't load another site's HTML (CORS), so ask a screenshot service for a full-length
-// picture of it and sample that picture cell by cell. Rows are converted only when they scroll into
-// view, so long pages stay quick. The characters are alive: they decode as rows arrive, twinkle
-// while idle, and smear sideways when you scroll fast.
+// The page's own text is kept letter for letter, in a monospace font; its boxes, lines and pictures
+// are sampled cell by cell into characters. If the page can't be read, a screenshot of it is used
+// instead. Rows are converted only when they scroll into view, so long pages stay quick. The
+// characters are alive: they decode as rows arrive, twinkle while idle (all but the text), and smear
+// sideways when you scroll fast.
 
 const RAMPS = { mono: ' .:-=+*#%@', color: ' .:-=+*#%@', fine: " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$" };
 
@@ -141,11 +142,12 @@ function init() {
         const aspect = 1.2 / cw; // cell height / width
         const srcCellW = img.width / cols, srcCellH = srcCellW * aspect;
         const rows = Math.max(1, Math.min(MAX_ROWS, Math.floor(img.height / srcCellH)));
-        const noise = mode === 'true'
-            ? Array.from({ length: 94 }, (_, k) => 33 + k)
-            : [...RAMPS[mode].slice(1)].map((c) => c.charCodeAt(0));
-        return { img, cols, rows, mode, aspect, cw, srcCellW, srcCellH, noise, G: globals(img, cols, rows, srcCellH), chunks: new Map() };
+        return { img, cols, rows, mode, aspect, cw, srcCellW, srcCellH, noise: noiseFor(mode), G: globals(img, cols, rows, srcCellH), chunks: new Map() };
     }
+    // The characters cells flicker through while they decode.
+    const noiseFor = (mode) => (mode === 'true'
+        ? Array.from({ length: 94 }, (_, k) => 33 + k)
+        : [...RAMPS[mode].slice(1)].map((c) => c.charCodeAt(0)));
 
     // Convert one cell of a sampled block (px is w wide) into a character and two colours.
     const P = new Float32Array(SW * SH * 3), M = new Float32Array(SW * SH);
@@ -219,9 +221,10 @@ function init() {
     function chunk(d, ci) {
         let c = d.chunks.get(ci);
         if (c) return c;
+        if (d.page) return pageChunk(d, ci);
         const r0 = ci * CHUNK, nr = Math.min(CHUNK, d.rows - r0), w = d.cols * SW;
         const px = sample(d.img, 0, r0 * d.srcCellH, d.img.width, nr * d.srcCellH, w, nr * SH);
-        c = { code: new Uint8Array(d.cols * nr), fg: new Uint32Array(d.cols * nr), bg: new Uint32Array(d.cols * nr), born: -1 };
+        c = { code: new Uint16Array(d.cols * nr), fg: new Uint32Array(d.cols * nr), bg: new Uint32Array(d.cols * nr), born: -1 };
         for (let ry = 0; ry < nr; ry++) for (let cx = 0; cx < d.cols; cx++) convertCell(px, w, cx, ry, d, c, ry * d.cols + cx);
         d.chunks.set(ci, c);
         return c;
@@ -265,7 +268,8 @@ function init() {
             if (code === 32) continue;
             if (!still) {
                 const id = row * cols + x;
-                if (age < 140 + hash(id) * 560 || hash(id, tick) < 0.004) code = d.noise[Math.floor(hash(id, tick + 99) * d.noise.length)];
+                // the page's own text decodes in once, but never twinkles
+                if (age < 140 + hash(id) * 560 || (!c.txt?.[k] && hash(id, tick) < 0.004)) code = d.noise[Math.floor(hash(id, tick + 99) * d.noise.length)];
             }
             if (c.fg[k] !== fill) { fill = c.fg[k]; g.fillStyle = colour(fill); }
             g.fillText(String.fromCharCode(code), x0 + (x + shift) * cellW, y + cellH / 2);
@@ -351,14 +355,15 @@ function init() {
     });
     cv.addEventListener('pointerdown', (e) => {
         if (!doc || e.button > 0) return;
-        drag = { y: e.clientY, start: target, lastY: e.clientY, lastT: e.timeStamp };
+        drag = { x: e.clientX, y: e.clientY, t0: e.timeStamp, start: target, lastY: e.clientY, lastT: e.timeStamp };
         fling = false; vel = 0;
         cv.setPointerCapture(e.pointerId);
         cv.classList.add('is-grabbing');
         wake();
     });
     cv.addEventListener('pointermove', (e) => {
-        if (!doc || !drag) return;
+        if (!doc) return;
+        if (!drag) { cv.style.cursor = linkAt(e) ? 'pointer' : ''; return; }
         const rowPx = view.cellH / view.dpr;
         target = clamp(drag.start - (e.clientY - drag.y) / rowPx, 0, maxScroll());
         const dt = Math.max(1, e.timeStamp - drag.lastT);
@@ -369,22 +374,30 @@ function init() {
     const release = (e) => {
         if (!drag) return;
         if (e.timeStamp - drag.lastT > 80) vel = 0; // held still before letting go: no fling
+        // A press that barely moved is a click: follow the link under it, if any.
+        const href = e.type === 'pointerup' && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5 && e.timeStamp - drag.t0 < 700 ? linkAt(e) : null;
+        if (href) { vel = 0; target = pos; }
         drag = null;
         fling = !isStill() && Math.abs(vel) > 0.002;
         if (cv.hasPointerCapture(e.pointerId)) cv.releasePointerCapture(e.pointerId);
         cv.classList.remove('is-grabbing');
         wake();
+        if (href) follow(href);
     };
     cv.addEventListener('pointerup', release);
     cv.addEventListener('pointercancel', release);
 
-    // ==== the page itself: real text, pictures in characters ====
+
+    // ==== the page itself: its own text, everything else in characters ====
     // The page's HTML comes through r.jina.ai (it renders the page, so script-built pages work too,
-    // and it answers with CORS). It is shown in a sandboxed frame with no scripts, on this page's
-    // origin so it can be reached into: every picture (img, inline svg, CSS background) is redrawn
-    // in characters at its own size, and the text is left alone.
+    // and it answers with CORS). It is laid out off-screen, without its scripts, in the same monospace
+    // font the canvas draws with, sized so every character of its text fills exactly one cell. Its
+    // boxes, borders and pictures are painted into a picture of each chunk of rows and converted to
+    // characters like a screenshot; then the page's own text is written over them, letter for letter.
     const pageFrame = $('mirror-frame');
-    let page = null; // { url, html, n, done }
+    let page = null; // { url, html, L }
+    let layoutSeq = 0;
+    const LINK = 0xfff1cf;
 
     async function fetchPage(url, mine) {
         const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 25000);
@@ -397,7 +410,7 @@ function init() {
     }
 
     // Pixels of a picture: straight from its host if that allows it, else through images.weserv.nl.
-    const pictures = new Map();
+    const pictures = new Map(), ready = new Map(), waiting = new Set();
     let busy = 0;
     const queue = [];
     const slot = () => (busy < 6 ? (busy++, Promise.resolve()) : new Promise((r) => queue.push(r)));
@@ -425,108 +438,88 @@ function init() {
         })());
         return pictures.get(src);
     }
-
-    // Draw a picture (or, if it couldn't be read, a framed label) in characters at w × h CSS pixels.
-    function asciiPicture(im, w, h, matte, label, cellPx, scale = window.devicePixelRatio || 1) {
-        const { cw } = glyphSet(), aspect = 1.2 / cw;
-        const cell = clamp(Math.min(w, h * 0.6) / 4, 2.5, cellPx); // small icons get small characters
-        const cols = Math.max(1, Math.round(w / cell)), rows = Math.max(1, Math.round(h / (cell * aspect)));
-        const W = Math.max(1, Math.round(w * scale)), H = Math.max(1, Math.round(h * scale));
-        const out = document.createElement('canvas');
-        out.width = W; out.height = H;
-        const g = out.getContext('2d');
-        const size = { cellW: W / cols, cellH: H / rows };
-        g.font = `${size.cellW / cw}px ${glyphs.family}`;
-        g.textBaseline = 'middle';
-        const cells = { code: new Uint8Array(cols * rows), fg: new Uint32Array(cols * rows), bg: new Uint32Array(cols * rows), born: -1 };
-        const mattePacked = pack(...matte);
-        if (im) {
-            const sw = cols * SW, sh = rows * SH;
-            scratch.width = sw; scratch.height = sh;
-            sctx.fillStyle = colour(mattePacked); // transparent parts show what was behind the picture
-            sctx.fillRect(0, 0, sw, sh);
-            sctx.drawImage(im, 0, 0, sw, sh);
-            const px = sctx.getImageData(0, 0, sw, sh).data;
-            const d = { mode: modeSel.value, G: modeSel.value === 'true' ? null : globalsOf(px, sw * sh) };
-            for (let ry = 0; ry < rows; ry++) for (let x = 0; x < cols; x++) convertCell(px, sw, x, ry, d, cells, ry * cols + x);
-        } else {
-            // +----+ with the picture's alt text in the middle
-            const ink = (matte[0] * 0.3 + matte[1] * 0.59 + matte[2] * 0.11) > 128 ? 0x8a8a8a : 0x6d6a62;
-            const text = (label || 'image').slice(0, Math.max(0, cols - 4));
-            const ty = rows >> 1, tx = (cols - text.length) >> 1;
-            for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-                const i = y * cols + x, edgeY = y === 0 || y === rows - 1, edgeX = x === 0 || x === cols - 1;
-                let ch = edgeY && edgeX ? '+' : edgeY ? '-' : edgeX ? '|' : ' ';
-                if (y === ty && x >= tx && x < tx + text.length && !edgeX) ch = text[x - tx];
-                cells.code[i] = ch.charCodeAt(0) < 127 ? ch.charCodeAt(0) : 63;
-                cells.fg[i] = ink; cells.bg[i] = mattePacked;
+    // Start loading a picture the first time a chunk needs it; redraw the chunks it covers once it's in.
+    function want(src) {
+        if (waiting.has(src)) return;
+        waiting.add(src);
+        picture(src).then((im) => {
+            ready.set(src, im);
+            const d = doc;
+            if (!d?.page) return;
+            for (const it of d.srcItems.get(src) ?? []) {
+                for (let k = it.c0; k <= it.c1; k++) {
+                    const c = d.chunks.get(k);
+                    if (c) { d.chunks.delete(k); d.reborn.set(k, c.born); }
+                }
             }
+            wake();
+        });
+    }
+
+    // Colours as the browser computed them (rgb(), oklch(), color(), …) as [r, g, b, alpha].
+    const tint = document.createElement('canvas');
+    tint.width = tint.height = 1;
+    const tctx = tint.getContext('2d', { willReadFrequently: true });
+    const rgbaSeen = new Map();
+    function rgba(s) {
+        let v = rgbaSeen.get(s);
+        if (v) return v;
+        const m = s.match(/^rgba?\(([\d.]+)[, ]+([\d.]+)[, ]+([\d.]+)(?:[,/ ]+([\d.]+))?\)$/);
+        if (m) v = [+m[1], +m[2], +m[3], m[4] === undefined ? 1 : +m[4]];
+        else {
+            tctx.clearRect(0, 0, 1, 1);
+            tctx.fillStyle = '#0000'; tctx.fillStyle = s;
+            tctx.fillRect(0, 0, 1, 1);
+            const p = tctx.getImageData(0, 0, 1, 1).data;
+            v = [p[0], p[1], p[2], p[3] / 255];
         }
-        for (let y = 0; y < rows; y++) drawCells(g, cols, y, cells, y, 0, y * size.cellH, true, 0, 0, null, 0, size);
-        return out;
-    }
-    const toURL = (canvas) => new Promise((r) => canvas.toBlob((b) => r(URL.createObjectURL(b)), 'image/png'));
-
-    // The colour behind an element: the first ancestor with a solid background, else white.
-    function behind(el) {
-        const win = el.ownerDocument.defaultView;
-        for (let e = el.parentElement; e; e = e.parentElement) {
-            const m = win.getComputedStyle(e).backgroundColor.match(/[\d.]+/g);
-            if (m && (m.length < 4 || +m[3] > 0.5)) return [+m[0], +m[1], +m[2]];
-        }
-        return [255, 255, 255];
+        rgbaSeen.set(s, v);
+        return v;
     }
 
-    async function asciiImg(img, mine) {
-        const r = img.getBoundingClientRect();
-        if (r.width < 2 || r.height < 2) return 'skip';
-        const src = img.currentSrc || img.src;
-        const im = src ? await picture(src) : null;
-        if (mine !== token) return false;
-        const url = await toURL(asciiPicture(im, r.width, r.height, behind(img), img.alt, +sizeSel.value));
-        img.closest('picture')?.querySelectorAll('source').forEach((s) => s.remove());
-        img.removeAttribute('srcset'); img.removeAttribute('sizes');
-        img.width = Math.round(r.width); img.height = Math.round(r.height);
-        img.src = url;
-        return true;
+    // Text is shown as it is, in plain ASCII where there's an obvious match: curly quotes, dashes, accents.
+    const PUNCT = { '‘': "'", '’': "'", '‚': "'", '′': "'", '“': '"', '”': '"', '„': '"', '″': '"',
+        '‐': '-', '‑': '-', '‒': '-', '–': '-', '—': '-', '―': '-', '−': '-', '…': '.', '•': '*',
+        '·': '.', '«': '<', '»': '>', '‹': '<', '›': '>', '×': 'x', '→': '>', '←': '<', '©': 'c' };
+    function asciiCode(ch) {
+        const k = ch.charCodeAt(0);
+        if (k < 127) return k >= 32 ? k : 32;
+        if (PUNCT[ch]) return PUNCT[ch].charCodeAt(0);
+        if (/\s/.test(ch)) return 32;
+        const plain = ch.normalize('NFD').replace(/[̀-ͯ]/g, '');
+        if (plain.length === 1 && plain.charCodeAt(0) < 127) return plain.charCodeAt(0);
+        return k < 0xd800 || (k > 0xdfff && k < 0xfff0) ? k : 63; // other letters stay; emoji and the like become ?
     }
-    async function asciiSvg(svg, mine) {
-        const r = svg.getBoundingClientRect();
-        if (r.width < 2 || r.height < 2) return 'skip';
-        const win = svg.ownerDocument.defaultView, cs = win.getComputedStyle(svg);
-        const copySvg = svg.cloneNode(true);
-        copySvg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-        copySvg.setAttribute('width', r.width); copySvg.setAttribute('height', r.height);
-        copySvg.style.color = cs.color; // currentColor fills follow the text colour they sat in
-        if (!copySvg.getAttribute('fill') && cs.fill) copySvg.setAttribute('fill', cs.fill);
-        const blob = new Blob([new XMLSerializer().serializeToString(copySvg)], { type: 'image/svg+xml' });
-        const im = await picture(URL.createObjectURL(blob));
-        if (mine !== token) return false;
-        const img = svg.ownerDocument.createElement('img');
-        img.width = Math.round(r.width); img.height = Math.round(r.height);
-        img.setAttribute('class', svg.getAttribute('class') || '');
-        img.setAttribute('alt', svg.getAttribute('aria-label') || '');
-        img.style.cssText = `display:${cs.display === 'inline' ? 'inline-block' : cs.display};vertical-align:${cs.verticalAlign}`;
-        img.dataset.ascii = '1';
-        img.src = await toURL(asciiPicture(im, r.width, r.height, behind(svg), '', +sizeSel.value));
-        svg.replaceWith(img);
-        return true;
-    }
-    async function asciiBackground(el, mine, src) {
-        const r = el.getBoundingClientRect();
-        if (r.width < 2 || r.height < 2) return 'skip';
-        const im = await picture(src);
-        if (mine !== token || !im) return false;
-        // Same pixel size as the original, so background-size and -position still place it the same.
-        const nw = im.naturalWidth || r.width, nh = im.naturalHeight || r.height;
-        const cellPx = clamp(+sizeSel.value * (nw / r.width), 2.5, 40);
-        el.style.setProperty('background-image', `url("${await toURL(asciiPicture(im, nw, nh, behind(el), '', cellPx, 1))}")`, 'important');
-        return true;
+    function cased(ch, tt, prev) {
+        if (tt === 'uppercase' || (tt === 'capitalize' && (!prev || /[\s\-([{"'/]/.test(prev)))) return ch.toUpperCase()[0];
+        if (tt === 'lowercase') return ch.toLowerCase()[0];
+        return ch;
     }
 
-    // Load the page into the frame and turn its pictures into characters as they scroll into view.
-    async function showPage(mine) {
-        const keepScroll = pageFrame.contentDocument?.scrollingElement?.scrollTop || 0;
+    // An inline <svg> as a picture: a copy with its size, its colour and any sprites it <use>s.
+    const svgURLs = new Map();
+    function svgURL(svg, s, r, fd) {
+        const copy = svg.cloneNode(true);
+        copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+        copy.setAttribute('width', r.width); copy.setAttribute('height', r.height);
+        copy.style.color = s.color; // currentColor follows the text colour it sat in
+        if (!copy.getAttribute('fill') && s.fill) copy.setAttribute('fill', s.fill);
+        const defs = fd.createElementNS('http://www.w3.org/2000/svg', 'defs');
+        copy.querySelectorAll('use').forEach((u) => {
+            const h = u.getAttribute('href') || u.getAttribute('xlink:href');
+            if (!h?.startsWith('#') || copy.querySelector(`[id="${CSS.escape(h.slice(1))}"]`)) return;
+            const t = fd.getElementById(h.slice(1));
+            if (t) defs.append(t.cloneNode(true));
+        });
+        if (defs.childNodes.length) copy.prepend(defs);
+        const text = new XMLSerializer().serializeToString(copy);
+        if (text.length > 400000) return null;
+        if (!svgURLs.has(text)) svgURLs.set(text, URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' })));
+        return svgURLs.get(text);
+    }
+
+    // Lay the page out off-screen in the canvas's monospace font, one character per cell, and list what to paint.
+    async function layoutPage(cols, seq) {
         const src = new DOMParser().parseFromString(page.html, 'text/html');
         src.querySelectorAll('script, noscript, iframe, frame, object, embed, base, meta[http-equiv], link[rel~="preload"], link[rel~="modulepreload"]').forEach((e) => e.remove());
         src.querySelectorAll('img').forEach((img) => {
@@ -537,80 +530,367 @@ function init() {
         const base = src.createElement('base');
         base.href = page.url;
         src.head.prepend(base);
-        const style = src.createElement('style');
-        // Pictures stay hidden (but keep their space) until their character version is ready.
-        style.textContent = 'img:not([data-ascii]), svg:not([data-ascii]) { visibility: hidden !important; }';
-        src.head.append(style);
-        pageFrame.hidden = false; cv.hidden = true;
-        await new Promise((r) => { pageFrame.onload = r; pageFrame.srcdoc = `<!DOCTYPE html>${src.documentElement.outerHTML}`; });
-        if (mine !== token) return;
-        const fd = pageFrame.contentDocument, win = pageFrame.contentWindow;
-        fd.scrollingElement.scrollTop = keepScroll;
-        page.n = 0; page.done = 0;
-        const note = () => say(page.n
-          ? `the page's own text · ${page.done} of ${page.n} pictures in characters so far · via r.jina.ai`
-          : `the page's own text · no pictures on it (anything its scripts draw isn't shown) · via r.jina.ai`, 'ok');
-
-        // Links open the next page here; links within the page just scroll.
-        fd.addEventListener('click', (e) => {
-            const a = e.target.closest('a[href]');
-            if (!a) return;
-            e.preventDefault();
-            const to = new URL(a.href);
-            if (to.hash && to.href.split('#')[0] === page.url.split('#')[0]) {
-                fd.getElementById(decodeURIComponent(to.hash.slice(1)))?.scrollIntoView({ behavior: isStill() ? 'auto' : 'smooth' });
-            } else if (/^https?:$/.test(to.protocol)) run(to.href);
-        }, true);
-        fd.addEventListener('submit', (e) => e.preventDefault(), true);
-
-        const jobs = new Map();
-        const io = new IntersectionObserver((entries) => {
-            for (const e of entries) {
-                if (!e.isIntersecting) continue;
-                io.unobserve(e.target);
-                const el = e.target, shown = () => { if (el.isConnected) el.dataset.ascii = '1'; };
-                // A picture with no size yet (inside something hidden) stays hidden rather than showing the original.
-                jobs.get(el)(el, mine).then((ok) => {
-                    if (ok === 'skip') return;
-                    shown();
-                    if (ok && mine === token) { page.done++; note(); }
-                }, shown);
-            }
-        }, { root: fd, rootMargin: '600px 0px' });
-        const watch = (el, job) => { jobs.set(el, job); io.observe(el); page.n++; };
-        fd.querySelectorAll('img').forEach((img) => {
-            if (img.complete) { watch(img, asciiImg); return; }
-            const go = () => watch(img, asciiImg);
-            img.addEventListener('load', go, { once: true });
-            img.addEventListener('error', go, { once: true });
+        const { family, cw } = glyphSet();
+        const rules = (lh) => `*, *::before, *::after { font-family: ${family} !important; font-size: 12px !important; line-height: ${lh} !important;
+            letter-spacing: 0 !important; word-spacing: 0 !important; font-style: normal !important; font-variant: normal !important;
+            font-stretch: normal !important; text-indent: 0 !important; animation: none !important; transition: none !important; }
+            html { scrollbar-width: none !important; } ::-webkit-scrollbar { display: none !important; }`;
+        const fix = src.createElement('style');
+        fix.id = 'ascii-motion-font';
+        fix.textContent = rules('normal');
+        src.head.append(fix);
+        pageFrame.style.width = `${Math.round(cols * 12 * cw)}px`;
+        await new Promise((r) => {
+            const t = setTimeout(r, 10000); // don't wait forever for slow pictures
+            pageFrame.onload = () => { clearTimeout(t); r(); };
+            pageFrame.srcdoc = `<!DOCTYPE html>${src.documentElement.outerHTML}`;
         });
-        fd.querySelectorAll('svg').forEach((svg) => { if (!svg.parentElement?.closest('svg')) watch(svg, asciiSvg); });
-        for (const el of fd.body.querySelectorAll('*')) {
-            if (el.tagName === 'IMG' || el.closest('svg')) continue;
-            const m = win.getComputedStyle(el).backgroundImage.match(/url\(["']?([^"')]+)["']?\)/);
-            if (!m) continue;
-            // Hide the original background until its character version is ready.
-            const bgUrl = new URL(m[1], fd.baseURI).href;
-            el.style.setProperty('background-image', 'none', 'important');
-            watch(el, (node, my) => asciiBackground(node, my, bgUrl));
+        if (seq !== layoutSeq) return null;
+        const fd = pageFrame.contentDocument, win = pageFrame.contentWindow;
+        if (!fd?.body) return null;
+
+        // Measure the font as this frame draws it, then make every line exactly one cell tall.
+        const probe = fd.createElement('span');
+        probe.textContent = 'M'.repeat(200);
+        probe.style.cssText = 'position:absolute;left:0;top:0;white-space:pre';
+        fd.body.append(probe);
+        const cellW = probe.getBoundingClientRect().width / 200;
+        probe.remove();
+        const cellH = cellW * (1.2 / cw);
+        fd.getElementById('ascii-motion-font').textContent = rules(`${cellH}px`);
+        pageFrame.style.width = `${cols * cellW}px`;
+        win.scrollTo(0, 0);
+
+        const items = [], texts = [], links = [], linkIx = new Map();
+        const linkOf = (el) => {
+            const a = el.closest('a[href]');
+            if (!a) return -1;
+            let href;
+            try { href = new URL(a.getAttribute('href'), fd.baseURI).href; } catch { return -1; }
+            if (!/^https?:/.test(href)) return -1;
+            if (!linkIx.has(href)) { linkIx.set(href, links.length); links.push(href); }
+            return linkIx.get(href);
+        };
+        // Characters that aren't text nodes: form fields, list bullets.
+        const direct = (x, y, str, color, clip, link) => {
+            const row = Math.floor(y / cellH), c0 = Math.round(x / cellW), chars = [];
+            [...str].forEach((ch, i) => {
+                const code = asciiCode(ch), cx = (c0 + i + 0.5) * cellW;
+                if (code === 32 || (clip && (cx < clip.l || cx > clip.r || y < clip.t || y > clip.b))) return;
+                chars.push(row, c0 + i, code);
+            });
+            if (chars.length) texts.push({ t: y, b: y, chars, color, link });
+        };
+        const SIDES = ['Top', 'Right', 'Bottom', 'Left'];
+        function paint(el, tag, s, r, clip) {
+            if (s.visibility !== 'visible' || r.width < 0.5 || r.height < 0.5) return;
+            const fill = rgba(s.backgroundColor);
+            const bw = SIDES.map((k) => (/none|hidden/.test(s[`border${k}Style`]) ? 0 : parseFloat(s[`border${k}Width`]) || 0));
+            const bc = SIDES.map((k) => rgba(s[`border${k}Color`]));
+            if (fill[3] > 0.02 || bw.some((w, i) => w > 0 && bc[i][3] > 0.05)) {
+                const rad = parseFloat(s.borderTopLeftRadius) || 0;
+                // An inline element that wraps gets one box per line.
+                const boxes = s.display === 'inline' ? [...el.getClientRects()] : [r];
+                for (const b of boxes) items.push({ k: 'box', x: b.left, y: b.top, w: b.width, h: b.height, clip, fill, bw, bc, rad });
+            }
+            const box = { x: r.left, y: r.top, w: r.width, h: r.height, clip };
+            const m = s.backgroundImage.match(/url\(["']?([^"')]+)["']?\)/);
+            if (m) {
+                try { items.push({ k: 'bg', ...box, src: new URL(m[1], fd.baseURI).href, size: s.backgroundSize, px: s.backgroundPositionX, py: s.backgroundPositionY, rep: s.backgroundRepeat }); } catch { /* not a URL */ }
+            }
+            const color = rgba(s.color), type = (el.type || '').toLowerCase();
+            if (tag === 'img' || (tag === 'video' && el.poster) || (tag === 'input' && type === 'image')) {
+                const pic = tag === 'video' ? el.poster : el.currentSrc || el.src;
+                if (pic) items.push({ k: 'pic', ...box, src: pic, fit: s.objectFit, link: linkOf(el) });
+            } else if (tag === 'svg') {
+                const pic = svgURL(el, s, r, fd);
+                if (pic) items.push({ k: 'pic', ...box, src: pic, fit: 'fill', link: linkOf(el) });
+            } else if (tag === 'input' || tag === 'textarea' || tag === 'select') {
+                const x = r.left + (parseFloat(s.paddingLeft) || 0) + bw[3];
+                const y = tag === 'textarea' ? r.top + (parseFloat(s.paddingTop) || 0) + bw[0] + cellH / 2 : r.top + r.height / 2;
+                let str = '', col = color, at = x;
+                if (tag === 'select') str = `${el.selectedOptions?.[0]?.text ?? ''} v`;
+                else if (type === 'checkbox') { str = el.checked ? '[x]' : '[ ]'; at = r.left; }
+                else if (type === 'radio') { str = el.checked ? '(*)' : '( )'; at = r.left; }
+                else if (/^(hidden|range|color|file)$/.test(type)) str = '';
+                else if (/^(submit|button|reset)$/.test(type)) {
+                    str = el.value || (type === 'submit' ? 'Submit' : type === 'reset' ? 'Reset' : '');
+                    at = r.left + (r.width - str.length * cellW) / 2;
+                } else if (type === 'password') str = '*'.repeat(el.value.length);
+                else {
+                    str = (el.value || '').split('\n')[0];
+                    if (!str && el.placeholder) { str = el.placeholder; col = [color[0], color[1], color[2], color[3] * 0.55]; }
+                }
+                if (str) direct(at, y, str, col, clip, -1);
+            }
+            if (s.display === 'list-item' && s.listStyleType !== 'none' && s.listStylePosition !== 'inside') {
+                const t = s.listStyleType;
+                let mark = t === 'circle' ? 'o' : t === 'square' ? '#' : '*';
+                if (/decimal|roman|alpha|latin|greek/.test(t)) {
+                    const list = el.parentElement;
+                    const start = list?.localName === 'ol' ? parseInt(list.getAttribute('start'), 10) || 1 : 1;
+                    mark = `${start + [...(list?.children ?? [])].filter((c) => c.localName === 'li').indexOf(el)}.`;
+                }
+                direct(r.left - (mark.length + 1) * cellW, r.top + (parseFloat(s.paddingTop) || 0) + bw[0] + cellH / 2, mark, color, clip, -1);
+            }
         }
-        note();
+        const cut = (a, b) => (a ? { l: Math.max(a.l, b.l), t: Math.max(a.t, b.t), r: Math.min(a.r, b.r), b: Math.min(a.b, b.b) } : b);
+        const SKIP = new Set(['head', 'style', 'script', 'template', 'title', 'meta', 'link', 'option', 'optgroup', 'datalist']);
+        function walk(el, s, clip) {
+            for (const n of el.childNodes) {
+                if (n.nodeType === 3) {
+                    if (s.visibility === 'visible' && /\S/.test(n.data)) texts.push({ node: n, color: rgba(s.color), tt: s.textTransform, clip, link: linkOf(el) });
+                    continue;
+                }
+                if (n.nodeType !== 1 || SKIP.has(n.localName)) continue;
+                const ns = win.getComputedStyle(n);
+                if (ns.display === 'none' || parseFloat(ns.opacity) < 0.05) continue;
+                const tag = n.localName, r = n.getBoundingClientRect();
+                let c = ns.position === 'fixed' ? null : clip;
+                paint(n, tag, ns, r, c);
+                // Hidden-but-readable text (skip links, screen-reader labels) is clipped to nothing.
+                if ((ns.clip !== 'auto' && /absolute|fixed/.test(ns.position)) || /inset\((50|100)%/.test(ns.clipPath)) continue;
+                if (ns.overflowX !== 'visible' || ns.overflowY !== 'visible' || ns.clipPath !== 'none') c = cut(c, { l: r.left, t: r.top, r: r.right, b: r.bottom });
+                if (c && (c.r - c.l < 1 || c.b - c.t < 1)) continue;
+                if (/^(svg|img|video|canvas|select|textarea|input)$/.test(tag)) continue;
+                walk(n, ns, c);
+            }
+        }
+        walk(fd.documentElement, win.getComputedStyle(fd.documentElement), null);
+
+        // Sort everything into the chunks of rows it touches.
+        const height = Math.max(fd.documentElement.scrollHeight, fd.body.scrollHeight);
+        const rows = Math.max(1, Math.min(MAX_ROWS, Math.ceil(height / cellH)));
+        const nChunks = Math.ceil(rows / CHUNK), bottom = rows * cellH;
+        const span = (t, b) => [clamp(Math.floor(t / cellH / CHUNK), 0, nChunks - 1), clamp(Math.floor(b / cellH / CHUNK), 0, nChunks - 1)];
+        const byChunk = Array.from({ length: nChunks }, () => []), textByChunk = Array.from({ length: nChunks }, () => []);
+        const srcItems = new Map();
+        for (const it of items) {
+            if (it.y > bottom || it.y + it.h < 0) continue;
+            [it.c0, it.c1] = span(it.y, it.y + it.h);
+            for (let k = it.c0; k <= it.c1; k++) byChunk[k].push(it);
+            if (it.src) { if (!srcItems.has(it.src)) srcItems.set(it.src, []); srcItems.get(it.src).push(it); }
+        }
+        const range = fd.createRange();
+        for (const t of texts) {
+            if (t.node) {
+                range.selectNodeContents(t.node);
+                const b = range.getBoundingClientRect();
+                if (b.width < 0.5) continue;
+                t.t = b.top; t.b = b.bottom;
+            }
+            if (t.b < 0 || t.t > bottom) continue;
+            const [a, b] = span(t.t, t.b);
+            for (let k = a; k <= b; k++) textByChunk[k].push(t);
+        }
+        const htmlBg = rgba(win.getComputedStyle(fd.documentElement).backgroundColor), bodyBg = rgba(win.getComputedStyle(fd.body).backgroundColor);
+        const root = htmlBg[3] > 0.5 ? htmlBg : bodyBg[3] > 0.5 ? bodyBg : [255, 255, 255, 1];
+        return { cols, rows, cellW, cellH, byChunk, textByChunk, srcItems, links, fd, range, root: pack(root[0], root[1], root[2]), cut: height > bottom };
+    }
+
+    // Where each letter of a text node landed, as (row, column, character) triples.
+    function measure(t, L) {
+        const out = [], s = t.node.data, rg = L.range, cl = t.clip;
+        let prevRow = -1, prevCol = 0, prevLeft = 0;
+        for (let i = 0; i < s.length; i++) {
+            const k = s.charCodeAt(i), len = k >= 0xd800 && k < 0xdc00 ? 2 : 1;
+            const ch = s.substr(i, len), prev = s[i - 1];
+            rg.setStart(t.node, i); rg.setEnd(t.node, i + len);
+            i += len - 1;
+            if (/\s/.test(ch)) continue;
+            const r = rg.getBoundingClientRect();
+            if (r.width < 0.5) continue;
+            const cx = r.left + r.width / 2, cy = (r.top + r.bottom) / 2;
+            if (cl && (cx < cl.l || cx > cl.r || cy < cl.t || cy > cl.b)) continue;
+            const code = len === 2 ? 63 : asciiCode(cased(ch, t.tt, prev));
+            if (code === 32) continue;
+            const row = Math.floor(cy / L.cellH);
+            // Along a line, step from the previous letter, so rounding never stacks two letters in one cell.
+            const col = row === prevRow ? prevCol + Math.max(1, Math.round((r.left - prevLeft) / L.cellW)) : Math.floor(r.left / L.cellW + 0.5);
+            prevRow = row; prevCol = col; prevLeft = r.left;
+            out.push(row, col, code);
+        }
+        return out;
+    }
+
+    // Paint the boxes, borders and pictures of one chunk of rows (no text) at 4 × 8 sub-pixels per cell.
+    const css4 = (c) => `rgba(${c[0]},${c[1]},${c[2]},${c[3]})`;
+    function paintChunk(d, ci, nr) {
+        const w = d.cols * SW, h = nr * SH, g = sctx;
+        scratch.width = w; scratch.height = h; // also resets the context
+        g.fillStyle = colour(d.root);
+        g.fillRect(0, 0, w, h);
+        const sx = SW / d.cellW, sy = SH / d.cellH;
+        g.setTransform(sx, 0, 0, sy, 0, -ci * CHUNK * SH);
+        g.imageSmoothingQuality = 'high';
+        for (const it of d.byChunk[ci]) paintItem(g, it, sx, sy);
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        return g.getImageData(0, 0, w, h).data;
+    }
+    function paintItem(g, it, sx, sy) {
+        g.save();
+        if (it.clip) { g.beginPath(); g.rect(it.clip.l, it.clip.t, it.clip.r - it.clip.l, it.clip.b - it.clip.t); g.clip(); }
+        if (it.k === 'box') {
+            const rad = Math.min(it.rad, it.w / 2, it.h / 2);
+            if (it.fill[3] > 0.02) {
+                g.fillStyle = css4(it.fill);
+                if (rad > 1) { g.beginPath(); g.roundRect(it.x, it.y, it.w, it.h, rad); g.fill(); } else g.fillRect(it.x, it.y, it.w, it.h);
+            }
+            // Lines at least one sub-pixel thick, so even hairlines come out as characters.
+            const [t, r, b, l] = it.bw, minX = 1 / sx, minY = 1 / sy;
+            if (rad > 1 && t > 0 && t === r && r === b && b === l) {
+                g.strokeStyle = css4(it.bc[0]); g.lineWidth = Math.max(t, minX);
+                g.beginPath(); g.roundRect(it.x + t / 2, it.y + t / 2, it.w - t, it.h - t, Math.max(0, rad - t / 2)); g.stroke();
+            } else {
+                const side = (w, c, x, y, ww, hh) => { if (w > 0 && c[3] > 0.05) { g.fillStyle = css4(c); g.fillRect(x, y, ww, hh); } };
+                side(t, it.bc[0], it.x, it.y, it.w, Math.max(t, minY));
+                side(b, it.bc[2], it.x, it.y + it.h - Math.max(b, minY), it.w, Math.max(b, minY));
+                side(l, it.bc[3], it.x, it.y, Math.max(l, minX), it.h);
+                side(r, it.bc[1], it.x + it.w - Math.max(r, minX), it.y, Math.max(r, minX), it.h);
+            }
+        } else {
+            const im = ready.get(it.src);
+            if (im === undefined) want(it.src);
+            else if (im) {
+                g.beginPath(); g.rect(it.x, it.y, it.w, it.h); g.clip();
+                if (it.k === 'pic') drawFit(g, im, it); else drawTiles(g, im, it);
+            } else if (it.k === 'pic' && it.w > 8 && it.h > 8) {
+                // couldn't read it: an empty frame where it was
+                g.strokeStyle = 'rgba(128,128,128,.9)'; g.lineWidth = Math.max(1 / sx, 1 / sy);
+                g.strokeRect(it.x + 1, it.y + 1, it.w - 2, it.h - 2);
+            }
+        }
+        g.restore();
+    }
+    function drawFit(g, im, it) {
+        const iw = im.naturalWidth || it.w, ih = im.naturalHeight || it.h;
+        if (/contain|cover|scale-down/.test(it.fit)) {
+            let s = it.fit === 'cover' ? Math.max(it.w / iw, it.h / ih) : Math.min(it.w / iw, it.h / ih);
+            if (it.fit === 'scale-down') s = Math.min(1, s);
+            g.drawImage(im, it.x + (it.w - iw * s) / 2, it.y + (it.h - ih * s) / 2, iw * s, ih * s);
+        } else if (it.fit === 'none') g.drawImage(im, it.x + (it.w - iw) / 2, it.y + (it.h - ih) / 2);
+        else g.drawImage(im, it.x, it.y, it.w, it.h);
+    }
+    // A CSS background: its size, position and repeat, as the browser would place it (first layer only).
+    function drawTiles(g, im, it) {
+        const iw = im.naturalWidth || 1, ih = im.naturalHeight || 1, first = (v) => v.split(',')[0].trim();
+        let dw = iw, dh = ih;
+        const size = first(it.size);
+        if (size === 'cover' || size === 'contain') {
+            const s = size === 'cover' ? Math.max(it.w / iw, it.h / ih) : Math.min(it.w / iw, it.h / ih);
+            dw = iw * s; dh = ih * s;
+        } else {
+            const [a, b = 'auto'] = size.split(/\s+/);
+            const len = (v, ref) => (v === 'auto' ? null : v.endsWith('%') ? (parseFloat(v) / 100) * ref : parseFloat(v));
+            const A = len(a, it.w), B = len(b, it.h);
+            if (A != null && B != null) { dw = A; dh = B; } else if (A != null) { dw = A; dh = (ih * A) / iw; } else if (B != null) { dh = B; dw = (iw * B) / ih; }
+        }
+        if (!(dw >= 1 && dh >= 1)) return;
+        const at = (v, room) => { v = first(v); return v.endsWith('%') ? (parseFloat(v) / 100) * room : parseFloat(v) || 0; };
+        const px = it.x + at(it.px, it.w - dw), py = it.y + at(it.py, it.h - dh);
+        const rep = first(it.rep).split(/\s+/), again = (v) => /^(repeat|round|space)$/.test(v);
+        const [rx, ry] = rep.length > 1 ? [again(rep[0]), again(rep[1])] : rep[0] === 'repeat-x' ? [true, false] : rep[0] === 'repeat-y' ? [false, true] : [again(rep[0]), again(rep[0])];
+        const x0 = rx ? px - Math.ceil((px - it.x) / dw) * dw : px, y0 = ry ? py - Math.ceil((py - it.y) / dh) * dh : py;
+        const x1 = rx ? it.x + it.w : x0 + 1, y1 = ry ? it.y + it.h : y0 + 1;
+        let n = 0;
+        for (let y = y0; y < y1 && n < 400; y += dh) for (let x = x0; x < x1 && n < 400; x += dw, n++) g.drawImage(im, x, y, dw, dh);
+    }
+
+    // One chunk of the page: the painted parts converted to characters, then the page's text written in.
+    function pageChunk(d, ci) {
+        const r0 = ci * CHUNK, nr = Math.min(CHUNK, d.rows - r0), w = d.cols * SW, n = d.cols * nr;
+        const px = paintChunk(d, ci, nr);
+        const c = { code: new Uint16Array(n), fg: new Uint32Array(n), bg: new Uint32Array(n), txt: new Uint8Array(n), link: new Int32Array(n).fill(-1), born: d.reborn.get(ci) ?? -1 };
+        for (let ry = 0; ry < nr; ry++) for (let cx = 0; cx < d.cols; cx++) convertCell(px, w, cx, ry, d, c, ry * d.cols + cx);
+        // pictures that are links
+        for (const it of d.byChunk[ci]) {
+            if (!(it.link >= 0)) continue;
+            const ya = Math.max(r0, Math.floor(it.y / d.cellH)), yb = Math.min(r0 + nr - 1, Math.floor((it.y + it.h) / d.cellH));
+            const xa = Math.max(0, Math.floor(it.x / d.cellW)), xb = Math.min(d.cols - 1, Math.floor((it.x + it.w) / d.cellW));
+            for (let y = ya; y <= yb; y++) for (let x = xa; x <= xb; x++) c.link[(y - r0) * d.cols + x] = it.link;
+        }
+        // the page's own text, letter for letter
+        for (const t of d.textByChunk[ci]) {
+            if (!t.chars) t.chars = measure(t, d);
+            const ch = t.chars, [cr, cg, cb, ca] = t.color;
+            for (let j = 0; j < ch.length; j += 3) {
+                const row = ch[j] - r0, col = ch[j + 1];
+                if (row < 0 || row >= nr || col < 0 || col >= d.cols) continue;
+                const i = row * d.cols + col;
+                c.code[i] = ch[j + 2]; c.txt[i] = 1;
+                if (t.link >= 0) c.link[i] = t.link;
+                if (d.mode === 'true') {
+                    const b = c.bg[i], br = (b >> 16) & 255, bgn = (b >> 8) & 255, bb = b & 255;
+                    c.fg[i] = pack(br + (cr - br) * ca, bgn + (cg - bgn) * ca, bb + (cb - bb) * ca);
+                } else if (d.mode === 'color') {
+                    c.bg[i] = pack(...d.G.bg); c.fg[i] = pack(cr, cg, cb);
+                } else { c.bg[i] = PAGE; c.fg[i] = t.link >= 0 ? LINK : AMBER; }
+            }
+        }
+        d.chunks.set(ci, c);
+        return c;
+    }
+
+    function pageDoc(L, mode) {
+        const d = { page: true, ...L, mode, aspect: L.cellH / L.cellW, cw: glyphSet().cw, noise: noiseFor(mode), G: null, chunks: new Map(), reborn: new Map() };
+        if (mode !== 'true') {
+            const nr = Math.min(CHUNK, L.rows);
+            d.G = globalsOf(paintChunk(d, 0, nr), d.cols * SW * nr * SH);
+        }
+        return d;
+    }
+
+    // ---- links ----
+    function linkAt(e) {
+        if (!doc?.page) return null;
+        const b = cv.getBoundingClientRect();
+        const col = Math.floor(((e.clientX - b.left) * view.dpr) / view.cellW), row = Math.floor(pos + ((e.clientY - b.top) * view.dpr) / view.cellH);
+        if (col < 0 || col >= doc.cols || row < 0 || row >= doc.rows) return null;
+        const c = doc.chunks.get(Math.floor(row / CHUNK));
+        const k = c ? c.link[(row % CHUNK) * doc.cols + col] : -1;
+        return k >= 0 ? doc.links[k] : null;
+    }
+    function follow(href) {
+        const to = new URL(href);
+        if (doc?.page && to.hash && to.href.split('#')[0] === page.url.split('#')[0]) {
+            const id = decodeURIComponent(to.hash.slice(1));
+            const el = doc.fd.getElementById(id) || doc.fd.getElementsByName(id)[0];
+            if (el) { fling = false; target = clamp(el.getBoundingClientRect().top / doc.cellH, 0, maxScroll()); wake(); }
+            return;
+        }
+        run(to.href);
     }
 
     // ---- loading ----
     const colsNow = () => clamp(Math.round(cv.parentElement.clientWidth / +sizeSel.value), 40, 360);
-    function render() {
-        if (page) { showPage(++token); return; }
-        if (!shot) return;
+    function show(d) {
         const frac = doc && doc.rows > 1 ? pos / doc.rows : 0;
-        doc = makeDoc(shot.img, colsNow(), modeSel.value);
-        pageFrame.hidden = true; cv.hidden = false;
+        doc = d;
         sizeView();
         pos = target = clamp(frac * doc.rows, 0, maxScroll());
         fling = false;
+        wake();
+    }
+    async function render() {
+        if (page) {
+            const seq = ++layoutSeq, cols = colsNow();
+            if (!page.L || page.L.cols !== cols) {
+                say(`laying out ${new URL(page.url).hostname} in characters…`);
+                const L = await layoutPage(cols, seq);
+                if (seq !== layoutSeq) return null; // a newer layout took over
+                if (!L) return false;
+                page.L = L;
+            }
+            const L = page.L;
+            show(pageDoc(L, modeSel.value));
+            say(`${L.cols} × ${L.rows}${L.cut ? ' (cut short)' : ''} · the page's own text; its boxes, lines and pictures in characters · via r.jina.ai · scroll, drag or click a link`, 'ok');
+            return true;
+        }
+        if (!shot) return false;
+        show(makeDoc(shot.img, colsNow(), modeSel.value));
         const cut = doc.rows === MAX_ROWS ? ' (cut short)' : '';
         say(`couldn't read the page itself, so this is a screenshot in characters · ${doc.cols} × ${doc.rows}${cut} · from ${shot.provider} · scroll or drag`, 'ok');
-        wake();
+        return true;
     }
 
     async function run(raw) {
@@ -628,7 +908,11 @@ function init() {
             say(`fetching ${host}…`);
             const html = await fetchPage(url, mine);
             if (mine !== token) return;
-            if (html) { page = { url, html }; await showPage(mine); return; }
+            if (html) {
+                page = { url, html };
+                if ((await render()) !== false || mine !== token) return;
+                page = null;
+            }
             say(`couldn't read ${host} directly; asking for a screenshot instead…`);
             const got = await screenshot(url, mine);
             if (mine !== token) return;
