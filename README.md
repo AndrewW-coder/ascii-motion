@@ -101,6 +101,12 @@ Open `mirror.html` (linked from the gallery header as *site → ascii*) and type
   - *Style* is true colour, mono, colour or fine.
     - True colour, the default, gives each cell its own background and ink colours. Its character is the printable one whose shape best matches the cell's 4 × 8 sub-pixels.
     - Fine uses a 70-step ramp.
+  - *Life* (or L on the canvas) runs Conway's Game of Life on the characters on screen:
+    - Every non-space cell is alive. A cell with 2 or 3 neighbours lives on. A space with exactly 3 comes alive as a copy of one of them, taking its character and colour.
+    - A cell that dies leaves a `.` for a moment.
+    - Space pauses or plays, the right arrow (or *step*) advances one generation, and Esc (or *x*) returns to the page.
+    - Drag to draw `#` cells, or start on a living cell to erase.
+    - Under reduced motion it starts paused.
   - *Effects* turns these on or off; the choice is remembered in the browser:
     - **Big headings** (on): `h1` and `h2` are spaced out so each letter gets 4 × 3 cells, and drawn in a 3 × 3 banner font built into `mirror.js`.
     - **Line-art borders** (on): borders become `-`, `|` and `+` (or `.` and `'` at rounded corners), thin rules become `-` or `=`, and short boxes with sides, such as buttons and fields, become `[ ]`. Inline borders, like underlines, stay painted.

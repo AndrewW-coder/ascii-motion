@@ -356,10 +356,19 @@ function init() {
         settling = false;
         // While a ripple is leaving a page, the old page stays underneath it.
         const d = doc ?? (trans?.phase === 'out' ? trans.old : null);
-        if (d) drawLayer(g, d, doc ? pos : trans.oldPos, now, tick, still);
+        if (life) drawLife(g, now, tick, still);
+        else if (d) drawLayer(g, d, doc ? pos : trans.oldPos, now, tick, still);
         else { g.fillStyle = colour(PAGE); g.fillRect(0, 0, cv.width, cv.height); }
         if (trans) drawRipple(g, now);
         if (fx.crt) drawCrt(g, now, still, d);
+    }
+    function drawLife(g, now, tick, still) {
+        const { cellW, cellH } = view, L = life, c = { code: L.shown, fg: L.fg, bg: L.bg, txt: L.txt, born: -1 };
+        g.fillStyle = bgOf(doc);
+        g.fillRect(0, 0, cv.width, cv.height);
+        g.font = `${cellW / doc.cw}px ${glyphs.family}`;
+        g.textBaseline = 'middle';
+        for (let r = 0; r < L.rows; r++) drawCells(g, L.cols, r, c, r, 0, r * cellH, still, now, tick, doc, 0);
     }
     function drawLayer(g, d, p, now, tick, still) {
         const { cellW, cellH } = view;
@@ -485,6 +494,7 @@ function init() {
         speed = dt ? Math.abs(pos - prev) / dt : 0;
         if (pos !== prev) dirty = true;
         const tick = Math.floor(now / 110);
+        if (life?.run && now >= life.next) { lifeTick(); life.next = now + LIFE_MS; dirty = true; }
         // A ripple draws every frame while it spreads; once it has covered the old page it just twinkles.
         const rippling = trans && (trans.phase === 'in' || now - trans.t0 < RIPPLE_MS + 50);
         if (dirty || settling || speed > 0 || rippling || (!isStill() && tick !== lastTick)) {
@@ -492,17 +502,121 @@ function init() {
             dirty = false; lastTick = tick;
         }
         // Keep going while something moves; when still and settled, sleep until the next input.
-        if (visible && !document.hidden && (!isStill() || pos !== target || fling || settling || trans)) raf = requestAnimationFrame(frame);
+        if (visible && !document.hidden && (!isStill() || pos !== target || fling || settling || trans || life?.run)) raf = requestAnimationFrame(frame);
     }
     function wake() {
         dirty = true;
         if (!raf && (doc || trans) && visible && !document.hidden) { last = 0; raf = requestAnimationFrame(frame); }
     }
 
+    // ---- game of life: every character on screen is a living cell ----
+    // Conway's rules on the cells in view: a character with 2 or 3 neighbours lives on, a space with exactly 3
+    // comes alive as a copy of one of them (its character and colour), and a cell that dies leaves a '.' for a moment.
+    const lifeGo = $('life-go'), lifeStep = $('life-step'), lifeStop = $('life-stop');
+    const LIFE_MS = 120;
+    let life = null, lifeBrush = null;
+    const bgNum = (d) => (d.mode === 'true' ? 0 : d.mode === 'color' ? pack(...d.G.bg) : PAGE);
+    function lifeStart() {
+        if (!doc || life) return;
+        const d = doc, cols = d.cols, r0 = Math.round(pos), rows = Math.ceil(view.rowsShown), n = cols * rows;
+        pos = target = clamp(r0, 0, maxScroll()); fling = false;
+        const L = { cols, rows, code: new Uint16Array(n), fg: new Uint32Array(n), bg: new Uint32Array(n).fill(bgNum(d)),
+            ghost: new Uint8Array(n), shown: new Uint16Array(n), txt: new Uint8Array(n).fill(1), born: -1,
+            gen: 0, run: !isStill(), next: 0, status: status.textContent, kind: status.dataset.kind };
+        for (let r = 0; r < rows; r++) {
+            const row = pos + r;
+            if (row >= d.rows) break;
+            const ci = Math.floor(row / CHUNK), c = chunk(d, ci), o = (row - ci * CHUNK) * cols;
+            L.code.set(c.code.subarray(o, o + cols), r * cols);
+            L.fg.set(c.fg.subarray(o, o + cols), r * cols);
+            L.bg.set(c.bg.subarray(o, o + cols), r * cols);
+        }
+        L.shown.set(L.code);
+        life = L;
+        lifeUI();
+        cv.focus();
+        wake();
+    }
+    function lifeEnd() {
+        if (!life) return;
+        say(life.status, life.kind);
+        life = null; lifeBrush = null;
+        lifeUI();
+        wake();
+    }
+    function lifeTick() {
+        const { cols, rows, code, fg, ghost } = life, n = cols * rows;
+        const nc = new Uint16Array(n), nf = new Uint32Array(n), alive = [];
+        let pop = 0;
+        for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+            const i = y * cols + x;
+            let k = 0;
+            for (let dy = -1; dy <= 1; dy++) {
+                const yy = y + dy;
+                if (yy < 0 || yy >= rows) continue;
+                for (let dx = -1; dx <= 1; dx++) {
+                    const xx = x + dx;
+                    if ((dx || dy) && xx >= 0 && xx < cols && code[yy * cols + xx] !== 32) alive[k++] = yy * cols + xx;
+                }
+            }
+            const on = code[i] !== 32;
+            if (on && (k === 2 || k === 3)) { nc[i] = code[i]; nf[i] = fg[i]; }
+            else if (!on && k === 3) { const p = alive[Math.floor(hash(i, life.gen) * 3)]; nc[i] = code[p]; nf[i] = fg[p]; }
+            else { nc[i] = 32; nf[i] = fg[i]; if (on) ghost[i] = 2; }
+            if (nc[i] !== 32) { pop++; ghost[i] = 0; } else if (!on && ghost[i]) ghost[i]--;
+        }
+        life.code = nc; life.fg = nf; life.gen++;
+        for (let i = 0; i < n; i++) life.shown[i] = nc[i] !== 32 ? nc[i] : ghost[i] ? 46 : 32;
+        life.pop = pop;
+        lifeSay();
+    }
+    function lifeSay() {
+        const pop = life.pop ?? life.code.reduce((a, c) => a + (c !== 32), 0);
+        say(`life · generation ${life.gen} · ${pop} alive · ${life.run ? 'space pauses' : 'space plays'}, → steps, drag to draw or erase, esc returns to the page`, 'ok');
+    }
+    function lifeUI() {
+        lifeGo.disabled = !doc && !life;
+        lifeGo.textContent = !life ? 'life' : life.run ? 'pause' : 'play';
+        lifeGo.classList.toggle('is-on', !!life);
+        lifeStep.hidden = lifeStop.hidden = !life;
+        if (life) lifeSay();
+    }
+    function lifeToggle() {
+        if (!life) { lifeStart(); return; }
+        life.run = !life.run; life.next = 0;
+        lifeUI(); wake();
+    }
+    // Drawing: a press on a living cell erases as you drag, a press on a space draws.
+    function lifeCell(e) {
+        const b = cv.getBoundingClientRect();
+        const x = Math.floor(((e.clientX - b.left) * view.dpr) / view.cellW), y = Math.floor(((e.clientY - b.top) * view.dpr) / view.cellH);
+        return x >= 0 && x < life.cols && y >= 0 && y < life.rows ? y * life.cols + x : -1;
+    }
+    function lifePaint(i) {
+        if (i < 0) return;
+        if (lifeBrush.draw) {
+            const b = life.bg[i], lum = 0.3 * (b >> 16) + 0.59 * ((b >> 8) & 255) + 0.11 * (b & 255);
+            life.code[i] = 35; life.fg[i] = lum > 128 ? 0x202020 : AMBER;
+        } else life.code[i] = 32;
+        life.ghost[i] = 0; life.shown[i] = life.code[i]; life.pop = undefined;
+        dirty = true;
+    }
+    // Paint every cell between the last point and this one, so a quick drag still leaves an unbroken line.
+    function lifeLine(i) {
+        if (i < 0) return;
+        const w = life.cols, a = lifeBrush.last, ax = a % w, ay = (a - ax) / w, bx = i % w, by = (i - bx) / w;
+        const n = Math.max(Math.abs(bx - ax), Math.abs(by - ay));
+        for (let k = 1; k <= n; k++) lifePaint(Math.round(ay + ((by - ay) * k) / n) * w + Math.round(ax + ((bx - ax) * k) / n));
+        lifeBrush.last = i;
+    }
+    lifeGo.addEventListener('click', lifeToggle);
+    lifeStep.addEventListener('click', () => { if (!life) return; life.run = false; lifeTick(); lifeUI(); wake(); });
+    lifeStop.addEventListener('click', lifeEnd);
+
     // ---- input ----
     const scrollBy = (rows) => { fling = false; target = clamp(target + rows, 0, maxScroll()); wake(); };
     cv.addEventListener('wheel', (e) => {
-        if (!doc) return;
+        if (!doc || life) return; // life holds the view still
         const rows = (e.deltaMode === 1 ? e.deltaY * 3 : e.deltaMode === 2 ? e.deltaY * view.rowsShown : e.deltaY / (view.cellH / view.dpr));
         // Let the page scroll on once the view is at its end.
         if ((rows < 0 && target <= 0) || (rows > 0 && target >= maxScroll())) return;
@@ -511,6 +625,12 @@ function init() {
     }, { passive: false });
     cv.addEventListener('keydown', (e) => {
         if (!doc) return;
+        if (life) {
+            const act = { ' ': lifeToggle, ArrowRight: () => lifeStep.click(), Escape: lifeEnd, l: lifeEnd, L: lifeEnd }[e.key];
+            if (act) { e.preventDefault(); act(); }
+            return;
+        }
+        if (e.key === 'l' || e.key === 'L') { e.preventDefault(); lifeStart(); return; }
         const page = Math.max(1, view.rowsShown * 0.9);
         const step = { ArrowDown: 3, ArrowUp: -3, PageDown: page, PageUp: -page, ' ': e.shiftKey ? -page : page, Home: -1e9, End: 1e9 }[e.key];
         if (step === undefined) return;
@@ -519,6 +639,15 @@ function init() {
     });
     cv.addEventListener('pointerdown', (e) => {
         if (!doc || e.button > 0) return;
+        if (life) {
+            const i = lifeCell(e);
+            if (i < 0) return;
+            lifeBrush = { draw: life.code[i] === 32, last: i };
+            lifePaint(i);
+            cv.setPointerCapture(e.pointerId);
+            wake();
+            return;
+        }
         drag = { x: e.clientX, y: e.clientY, t0: e.timeStamp, start: target, lastY: e.clientY, lastT: e.timeStamp };
         fling = false; vel = 0;
         cv.setPointerCapture(e.pointerId);
@@ -527,6 +656,11 @@ function init() {
     });
     cv.addEventListener('pointermove', (e) => {
         if (!doc) return;
+        if (life) {
+            cv.style.cursor = 'crosshair';
+            if (lifeBrush) { lifeLine(lifeCell(e)); wake(); }
+            return;
+        }
         if (!drag) { cv.style.cursor = linkAt(e) ? 'pointer' : ''; return; }
         const rowPx = view.cellH / view.dpr;
         target = clamp(drag.start - (e.clientY - drag.y) / rowPx, 0, maxScroll());
@@ -536,6 +670,7 @@ function init() {
         wake();
     });
     const release = (e) => {
+        if (lifeBrush) { lifeBrush = null; if (cv.hasPointerCapture(e.pointerId)) cv.releasePointerCapture(e.pointerId); return; }
         if (!drag) return;
         if (e.timeStamp - drag.lastT > 80) vel = 0; // held still before letting go: no fling
         // A press that barely moved is a click: follow the link under it, if any.
@@ -1099,11 +1234,13 @@ function init() {
     const colsNow = () => clamp(Math.round(cv.parentElement.clientWidth / +sizeSel.value), 40, 360);
     let bringIn = false;
     function show(d) {
+        lifeEnd();
         const frac = doc && doc.rows > 1 ? pos / doc.rows : 0;
         doc = d;
         sizeView();
         pos = target = clamp(frac * doc.rows, 0, maxScroll());
         fling = false;
+        lifeUI();
         // A newly opened site brings the whole viewer into the window.
         if (bringIn) { bringIn = false; cv.parentElement.scrollIntoView({ block: 'start', behavior: isStill() ? 'auto' : 'smooth' }); }
         if (rippleNext) { trans = { phase: 'in', t0: performance.now(), ...rippleNext }; rippleNext = null; }
@@ -1147,7 +1284,9 @@ function init() {
             rippleNext = from;
             trans = old ? { phase: 'out', t0: performance.now(), ...from, old, oldPos: doc ? pos : trans.oldPos } : null;
         } else { trans = null; rippleNext = null; }
+        lifeEnd();
         doc = null; page = null; shot = null; pos = target = 0;
+        lifeUI();
         if (!trans) cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
         wake();
         try {

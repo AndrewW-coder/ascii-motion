@@ -68,6 +68,8 @@ input:focus, select:focus, button:focus-visible { outline: none; border-color: v
 .fx-menu label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 .fx-menu input { accent-color: var(--accent); padding: 0; }
 #mirror-title:not(.dim) { color: var(--accent); }
+#life-go:not(:disabled) { color: var(--accent); }
+#life-go.is-on { background: var(--accent); color: var(--bg); border-color: var(--accent); }
 #mirror-status[data-kind="error"] { color: var(--err); }
 #mirror-status[data-kind="ok"] { color: var(--fg); }
 #mirror-open { text-decoration: none; }
