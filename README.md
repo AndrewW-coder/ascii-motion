@@ -101,6 +101,12 @@ Open `mirror.html` (linked from the gallery header as *site → ascii*) and type
   - *Style* is true colour, mono, colour or fine.
     - True colour, the default, gives each cell its own background and ink colours. Its character is the printable one whose shape best matches the cell's 4 × 8 sub-pixels.
     - Fine uses a 70-step ramp.
+  - *Effects* turns these on or off; the choice is remembered in the browser:
+    - **Big headings** (on): `h1` and `h2` are spaced out so each letter gets 4 × 3 cells, and drawn in a 3 × 3 banner font built into `mirror.js`.
+    - **Line-art borders** (on): borders become `-`, `|` and `+` (or `.` and `'` at rounded corners), thin rules become `-` or `=`, and short boxes with sides, such as buttons and fields, become `[ ]`. Inline borders, like underlines, stay painted.
+    - **Ripple between pages** (on): the old page dissolves into noise from where you clicked, and the next one opens out of it. Presets ripple from the middle; in-page links just scroll.
+    - **CRT screen** (off): a glow, scanlines, a vignette, and a slow rolling band with a little flicker. The glow is fainter on light pages.
+    - Under reduced motion there's no ripple, and the CRT screen keeps only its still parts.
 - **Fallback:** if the page can't be read at all, it falls back to a full-length screenshot from thum.io, then WordPress mShots, drawn the same way.
 
 ## Scene editor

@@ -50,7 +50,23 @@ input:focus, select:focus, button:focus-visible { outline: none; border-color: v
 }
 .bar:first-child { border-bottom: 1px solid var(--line); }
 .bar:last-child { border-top: 1px solid var(--line); }
-.group { display: flex; gap: 4px; }
+.group { display: flex; gap: 4px; align-items: center; }
+.fx { position: relative; }
+.fx summary {
+  list-style: none; cursor: pointer; padding: 3px 10px;
+  background: var(--panel); border: 1px solid var(--line);
+}
+.fx summary::-webkit-details-marker { display: none; }
+.fx summary::after { content: ' v'; color: var(--dim); }
+.fx summary:hover, .fx[open] summary { border-color: var(--dim); }
+.fx summary:focus-visible { outline: none; border-color: var(--accent); }
+.fx-menu {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 5;
+  display: flex; flex-direction: column; gap: 6px; white-space: nowrap;
+  padding: 10px 12px; background: var(--panel); border: 1px solid var(--line);
+}
+.fx-menu label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.fx-menu input { accent-color: var(--accent); padding: 0; }
 #mirror-title:not(.dim) { color: var(--accent); }
 #mirror-status[data-kind="error"] { color: var(--err); }
 #mirror-status[data-kind="ok"] { color: var(--fg); }
@@ -68,6 +84,7 @@ input:focus, select:focus, button:focus-visible { outline: none; border-color: v
   font-family: var(--mono); cursor: grab; touch-action: none; outline: none;
 }
 #mirror-canvas.is-grabbing { cursor: grabbing; }
+#mirror-canvas.is-crt { border-radius: 14px / 18px; }
 #mirror-canvas:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
 /* The page is laid out here, off-screen, and only read from; the canvas shows it. */
 #mirror-frame { position: fixed; left: -40000px; top: 0; width: 1200px; height: 900px; border: 0; pointer-events: none; }

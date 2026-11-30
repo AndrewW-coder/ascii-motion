@@ -15,7 +15,60 @@ const PROVIDERS = [
     { name: 'mShots', tries: 8, wait: 2500, src: (u) => `https://s0.wp.com/mshots/v1/${encodeURIComponent(u)}?vpw=1280&vph=3072&w=1280&h=3072` },
 ];
 
-const SW = 4, SH = 8;       // each cell is sampled as a 4 × 8 grid of sub-pixels
+// A small banner font for big headings: each letter is 3 × 3 characters, its rows between the ~ marks.
+const BANNER = Object.fromEntries(String.raw`
+A~ _ ~|_|~| |~
+B~ _ ~|_)~|_)~
+C~ _ ~|  ~|_ ~
+D~ _ ~| \~|_/~
+E~ _ ~|_ ~|_ ~
+F~ _ ~|_ ~|  ~
+G~ _ ~|  ~|_]~
+H~   ~|_|~| |~
+I~   ~ | ~ | ~
+J~   ~  |~|_|~
+K~   ~|_/~| \~
+L~   ~|  ~|_ ~
+M~   ~|v|~| |~
+N~   ~|\|~| |~
+O~ _ ~| |~|_|~
+P~ _ ~|_)~|  ~
+Q~ _ ~| |~|_\~
+R~ _ ~|_)~| \~
+S~ _ ~(_ ~ _)~
+T~___~ | ~ | ~
+U~   ~| |~|_|~
+V~   ~| |~ V ~
+W~   ~| |~|^|~
+X~   ~\_/~/ \~
+Y~   ~\_/~ | ~
+Z~__ ~ / ~/_ ~
+0~ _ ~|/|~|_|~
+1~   ~ /|~  |~
+2~ _ ~ _)~/_ ~
+3~ _ ~ _)~ _)~
+4~   ~|_|~  |~
+5~ _ ~|_ ~ _)~
+6~ _ ~|_ ~|_)~
+7~__ ~  /~ / ~
+8~ _ ~(_)~(_)~
+9~ _ ~(_|~  |~
+&~ _ ~(_ ~(_\~
+.~   ~   ~ . ~
+,~   ~   ~ , ~
+!~ | ~ | ~ . ~
+?~ _ ~ _)~ . ~
+-~   ~---~   ~
+:~   ~ . ~ . ~
+'~ | ~   ~   ~
+"~| |~   ~   ~
+(~ / ~|  ~ \ ~
+)~ \ ~  |~ / ~
+/~  /~ / ~/  ~
++~   ~_|_~ | ~
+=~   ~---~---~`.split('\n').filter(Boolean).map((l) => [l[0], l.slice(2).split('~').slice(0, 3).join('')]));
+
+const SW = 4, SH = 8;      // each cell is sampled as a 4 × 8 grid of sub-pixels
 const CHUNK = 24;           // rows converted at a time
 const MAX_ROWS = 2000;      // very long pages are cut here
 const AMBER = 0xe0b664, PAGE = 0x0d0e0f;
@@ -42,6 +95,24 @@ function init() {
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
     const isStill = () => reduced.matches;
     let token = 0, shot = null, doc = null;
+
+    // ---- effects, kept between visits ----
+    const FX_KEY = 'ascii-motion-mirror-fx';
+    const fx = { headings: true, lines: true, ripple: true, crt: false };
+    try { Object.assign(fx, JSON.parse(localStorage.getItem(FX_KEY)) || {}); } catch { /* private mode: defaults */ }
+    const fxMenu = $('mirror-fx');
+    fxMenu.querySelectorAll('input[data-fx]').forEach((box) => {
+        box.checked = !!fx[box.dataset.fx];
+        box.addEventListener('change', () => {
+            fx[box.dataset.fx] = box.checked;
+            try { localStorage.setItem(FX_KEY, JSON.stringify(fx)); } catch { /* not saved */ }
+            cv.classList.toggle('is-crt', fx.crt);
+            if (box.dataset.fx === 'headings' || box.dataset.fx === 'lines') render(); else wake();
+        });
+    });
+    cv.classList.toggle('is-crt', fx.crt);
+    document.addEventListener('click', (e) => { if (fxMenu.open && !fxMenu.contains(e.target)) fxMenu.open = false; });
+    fxMenu.addEventListener('keydown', (e) => { if (e.key === 'Escape' && fxMenu.open) { fxMenu.open = false; fxMenu.querySelector('summary').focus(); } });
 
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const say = (msg, kind = '') => { status.textContent = msg; status.dataset.kind = kind; };
@@ -117,7 +188,7 @@ function init() {
         const h = Math.min(rows, 600);
         return globalsOf(sample(img, 0, 0, img.width, rows * srcCellH, cols, h), cols * h);
     }
-    function globalsOf(px, n) {
+    function globalsOf(px, n, known = null) {
         const counts = new Map();
         for (let i = 0; i < n; i++) {
             const key = ((px[i * 4] >> 4) << 8) | ((px[i * 4 + 1] >> 4) << 4) | (px[i * 4 + 2] >> 4);
@@ -125,7 +196,7 @@ function init() {
         }
         let bgKey = 0, best = -1;
         for (const [k, c] of counts) if (c > best) { best = c; bgKey = k; }
-        const bg = [((bgKey >> 8) & 15) * 17, ((bgKey >> 4) & 15) * 17, (bgKey & 15) * 17];
+        const bg = known ?? [((bgKey >> 8) & 15) * 17, ((bgKey >> 4) & 15) * 17, (bgKey & 15) * 17];
         const ink = [];
         for (let i = 0; i < n; i++) {
             const v = inkOf(px[i * 4], px[i * 4 + 1], px[i * 4 + 2], bg);
@@ -277,15 +348,24 @@ function init() {
     }
 
     let dirty = true, settling = false;
+    const bgOf = (d) => colour(d.mode === 'true' ? 0x000000 : d.mode === 'color' ? pack(...d.G.bg) : PAGE);
     function draw(now, tick) {
-        const g = cv.getContext('2d'), d = doc, still = isStill();
+        const g = cv.getContext('2d'), still = isStill();
+        settling = false;
+        // While a ripple is leaving a page, the old page stays underneath it.
+        const d = doc ?? (trans?.phase === 'out' ? trans.old : null);
+        if (d) drawLayer(g, d, doc ? pos : trans.oldPos, now, tick, still);
+        else { g.fillStyle = colour(PAGE); g.fillRect(0, 0, cv.width, cv.height); }
+        if (trans) drawRipple(g, now);
+        if (fx.crt) drawCrt(g, now, still, d);
+    }
+    function drawLayer(g, d, p, now, tick, still) {
         const { cellW, cellH } = view;
-        g.fillStyle = colour(d.mode === 'true' ? 0x000000 : d.mode === 'color' ? pack(...d.G.bg) : PAGE);
+        g.fillStyle = bgOf(d);
         g.fillRect(0, 0, cv.width, cv.height);
         g.font = `${cellW / d.cw}px ${glyphs.family}`;
         g.textBaseline = 'middle';
-        const r0 = Math.floor(pos), off = (pos - r0) * cellH, shown = Math.ceil(view.rowsShown) + 1;
-        settling = false;
+        const r0 = Math.floor(p), off = (p - r0) * cellH, shown = Math.ceil(view.rowsShown) + 1;
         // Fast scrolling smears some rows sideways.
         const smear = still ? 0 : Math.min(6, speed * 60), smearOdds = Math.min(0.5, speed * 8);
         for (let r = r0; r < Math.min(d.rows, r0 + shown); r++) {
@@ -296,19 +376,99 @@ function init() {
             drawCells(g, d.cols, r, c, r - ci * CHUNK, 0, (r - r0) * cellH - off, still, now, tick, d, shift);
         }
         // scroll position
-        if (d.rows > view.rowsShown) {
+        if (d === doc && d.rows > view.rowsShown) {
             const h = Math.max(20 * view.dpr, (cv.height * view.rowsShown) / d.rows);
-            const y = (cv.height - h) * (pos / maxScroll());
+            const y = (cv.height - h) * (p / maxScroll());
             g.fillStyle = 'rgba(242,184,75,.65)';
             g.fillRect(cv.width - 4 * view.dpr, y, 3 * view.dpr, h);
         }
+    }
+
+    // ---- ripple between pages: the old page dissolves into noise from where you clicked, the new one opens out of it ----
+    const RIPPLE_MS = 650;
+    let trans = null, rippleNext = null; // trans: { phase: 'out' | 'in', t0, u, v, old?, oldPos? }
+    function drawRipple(g, now) {
+        const t = now - trans.t0, out = trans.phase === 'out';
+        if (!out && t >= RIPPLE_MS) { trans = null; dirty = true; return; }
+        const e = 1 - (1 - Math.min(1, t / RIPPLE_MS)) ** 3;
+        const W = cv.width, H = cv.height, cx = trans.u * W, cy = trans.v * H;
+        const { cellW, cellH } = view, ring = 2.5 * cellW;
+        const R = (Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy)) + ring) * e;
+        const cols = Math.ceil(W / cellW), rows = Math.ceil(H / cellH), beat = Math.floor(now / 60);
+        const noise = (doc ?? trans.old)?.noise ?? noiseFor('true');
+        g.font = `${cellW / glyphSet().cw}px ${glyphs.family}`;
+        g.textBaseline = 'middle';
+        for (let r = 0; r < rows; r++) {
+            const y = r * cellH, dy = y + cellH / 2 - cy;
+            const half = Math.abs(dy) < R ? Math.sqrt(R * R - dy * dy) : -1;
+            const ia = half < 0 ? 0 : clamp(Math.floor((cx - half) / cellW), 0, cols), ib = half < 0 ? -1 : clamp(Math.floor((cx + half) / cellW), -1, cols - 1);
+            // Going out, the noise is inside the circle; coming in, it's outside.
+            const spans = out ? (half < 0 ? [] : [[ia, ib]]) : half < 0 ? [[0, cols - 1]] : [[0, ia - 1], [ib + 1, cols - 1]];
+            for (const [a, b] of spans) {
+                if (b < a) continue;
+                g.fillStyle = colour(PAGE);
+                g.fillRect(Math.floor(a * cellW), Math.floor(y), Math.ceil((b - a + 1) * cellW) + 1, Math.ceil(cellH) + 1);
+                for (let x = a; x <= b; x++) {
+                    const id = r * cols + x, edge = Math.abs(Math.hypot((x + 0.5) * cellW - cx, dy) - R);
+                    const near = edge < ring;
+                    if (hash(id, beat) >= (near ? 0.6 : 0.03)) continue;
+                    g.fillStyle = colour(near ? AMBER : 0x55524c);
+                    g.fillText(String.fromCharCode(noise[Math.floor(hash(id, beat + 5) * noise.length)]), x * cellW, y + cellH / 2);
+                }
+            }
+        }
+    }
+    function endRipple() {
+        trans = null; rippleNext = null;
+        if (!doc) cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
+    }
+
+    // ---- crt screen: glow, scanlines, a vignette, and (unless motion is reduced) a rolling band and flicker ----
+    let crt = null;
+    function crtParts() {
+        const W = cv.width, H = cv.height, key = `${W}x${H}x${view.dpr}`;
+        if (crt?.key === key) return crt;
+        const glow = document.createElement('canvas');
+        glow.width = Math.max(1, Math.round(W / 4)); glow.height = Math.max(1, Math.round(H / 4));
+        const line = document.createElement('canvas'), lh = Math.max(3, Math.round(3 * view.dpr)), dark = Math.max(1, Math.round(view.dpr));
+        line.width = 1; line.height = lh;
+        const lg = line.getContext('2d');
+        lg.fillStyle = 'rgba(0,0,0,.25)'; lg.fillRect(0, lh - dark, 1, dark);
+        const g = cv.getContext('2d');
+        const vign = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.hypot(W, H) * 0.6);
+        vign.addColorStop(0, 'rgba(0,0,0,0)'); vign.addColorStop(1, 'rgba(0,0,0,.6)');
+        return (crt = { key, glow, gctx: glow.getContext('2d'), scan: g.createPattern(line, 'repeat'), vign });
+    }
+    function drawCrt(g, now, still, d) {
+        const { glow, gctx, scan, vign } = crtParts(), W = cv.width, H = cv.height;
+        // A soft glow: the picture shrunk to a quarter and stretched back over itself (faint on light pages,
+        // where it would wash the text out).
+        const page = !d ? 0 : d.mode === 'true' ? (d.page ? d.root : pack(...d.G.bg)) : d.mode === 'color' ? pack(...d.G.bg) : PAGE, light = (0.3 * (page >> 16) + 0.59 * ((page >> 8) & 255) + 0.11 * (page & 255)) / 255;
+        gctx.clearRect(0, 0, glow.width, glow.height);
+        gctx.drawImage(cv, 0, 0, glow.width, glow.height);
+        g.save();
+        g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.28 - 0.22 * light;
+        g.imageSmoothingEnabled = true;
+        g.drawImage(glow, 0, 0, W, H);
+        g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+        if (!still) {
+            const y = ((now / 7000) % 1) * (H * 1.3) - H * 0.15, bh = H * 0.15;
+            const band = g.createLinearGradient(0, y, 0, y + bh);
+            band.addColorStop(0, 'rgba(255,255,255,0)'); band.addColorStop(0.5, 'rgba(255,255,255,.05)'); band.addColorStop(1, 'rgba(255,255,255,0)');
+            g.fillStyle = band; g.fillRect(0, y, W, bh);
+            g.fillStyle = `rgba(255,255,255,${(hash(Math.floor(now / 90)) * 0.025).toFixed(3)})`;
+            g.fillRect(0, 0, W, H);
+        }
+        g.fillStyle = scan; g.fillRect(0, 0, W, H);
+        g.fillStyle = vign; g.fillRect(0, 0, W, H);
+        g.restore();
     }
 
     // ---- the loop: runs while the view is on screen ----
     let raf = 0, last = 0, lastTick = -1, visible = true;
     function frame(now) {
         raf = 0;
-        if (!doc) return;
+        if (!doc && !trans) return;
         const dt = Math.min(64, now - (last || now));
         last = now;
         if (fling && !drag) {
@@ -323,16 +483,18 @@ function init() {
         speed = dt ? Math.abs(pos - prev) / dt : 0;
         if (pos !== prev) dirty = true;
         const tick = Math.floor(now / 110);
-        if (dirty || settling || speed > 0 || (!isStill() && tick !== lastTick)) {
+        // A ripple draws every frame while it spreads; once it has covered the old page it just twinkles.
+        const rippling = trans && (trans.phase === 'in' || now - trans.t0 < RIPPLE_MS + 50);
+        if (dirty || settling || speed > 0 || rippling || (!isStill() && tick !== lastTick)) {
             draw(now, tick);
             dirty = false; lastTick = tick;
         }
         // Keep going while something moves; when still and settled, sleep until the next input.
-        if (visible && !document.hidden && (!isStill() || pos !== target || fling || settling)) raf = requestAnimationFrame(frame);
+        if (visible && !document.hidden && (!isStill() || pos !== target || fling || settling || trans)) raf = requestAnimationFrame(frame);
     }
     function wake() {
         dirty = true;
-        if (!raf && doc && visible && !document.hidden) { last = 0; raf = requestAnimationFrame(frame); }
+        if (!raf && (doc || trans) && visible && !document.hidden) { last = 0; raf = requestAnimationFrame(frame); }
     }
 
     // ---- input ----
@@ -382,7 +544,7 @@ function init() {
         if (cv.hasPointerCapture(e.pointerId)) cv.releasePointerCapture(e.pointerId);
         cv.classList.remove('is-grabbing');
         wake();
-        if (href) follow(href);
+        if (href) follow(href, e);
     };
     cv.addEventListener('pointerup', release);
     cv.addEventListener('pointercancel', release);
@@ -531,10 +693,11 @@ function init() {
         base.href = page.url;
         src.head.prepend(base);
         const { family, cw } = glyphSet();
-        const rules = (lh) => `*, *::before, *::after { font-family: ${family} !important; font-size: 12px !important; line-height: ${lh} !important;
+        const big = fx.headings;
+        const rules = (lh, extra = '') => `*, *::before, *::after { font-family: ${family} !important; font-size: 12px !important; line-height: ${lh} !important;
             letter-spacing: 0 !important; word-spacing: 0 !important; font-style: normal !important; font-variant: normal !important;
             font-stretch: normal !important; text-indent: 0 !important; animation: none !important; transition: none !important; }
-            html { scrollbar-width: none !important; } ::-webkit-scrollbar { display: none !important; }`;
+            html { scrollbar-width: none !important; } ::-webkit-scrollbar { display: none !important; } ${extra}`;
         const fix = src.createElement('style');
         fix.id = 'ascii-motion-font';
         fix.textContent = rules('normal');
@@ -557,7 +720,10 @@ function init() {
         const cellW = probe.getBoundingClientRect().width / 200;
         probe.remove();
         const cellH = cellW * (1.2 / cw);
-        fd.getElementById('ascii-motion-font').textContent = rules(`${cellH}px`);
+        // Big headings: every letter gets four cells across and three rows, for a banner letter drawn later.
+        const banner = big ? `h1, h1 *, h2, h2 * { letter-spacing: ${3 * cellW}px !important; line-height: ${3 * cellH}px !important; }
+            h1, h2 { padding-bottom: ${cellH}px !important; }` : ''; // room before an underline
+        fd.getElementById('ascii-motion-font').textContent = rules(`${cellH}px`, banner);
         pageFrame.style.width = `${cols * cellW}px`;
         win.scrollTo(0, 0);
 
@@ -591,7 +757,7 @@ function init() {
                 const rad = parseFloat(s.borderTopLeftRadius) || 0;
                 // An inline element that wraps gets one box per line.
                 const boxes = s.display === 'inline' ? [...el.getClientRects()] : [r];
-                for (const b of boxes) items.push({ k: 'box', x: b.left, y: b.top, w: b.width, h: b.height, clip, fill, bw, bc, rad });
+                for (const b of boxes) items.push({ k: 'box', x: b.left, y: b.top, w: b.width, h: b.height, clip, fill, bw, bc, rad, inl: s.display === 'inline' });
             }
             const box = { x: r.left, y: r.top, w: r.width, h: r.height, clip };
             const m = s.backgroundImage.match(/url\(["']?([^"')]+)["']?\)/);
@@ -639,7 +805,7 @@ function init() {
         function walk(el, s, clip) {
             for (const n of el.childNodes) {
                 if (n.nodeType === 3) {
-                    if (s.visibility === 'visible' && /\S/.test(n.data)) texts.push({ node: n, color: rgba(s.color), tt: s.textTransform, clip, link: linkOf(el) });
+                    if (s.visibility === 'visible' && /\S/.test(n.data)) texts.push({ node: n, color: rgba(s.color), tt: s.textTransform, clip, link: linkOf(el), big: big && !!el.closest('h1, h2') });
                     continue;
                 }
                 if (n.nodeType !== 1 || SKIP.has(n.localName)) continue;
@@ -680,12 +846,13 @@ function init() {
                 t.t = b.top; t.b = b.bottom;
             }
             if (t.b < 0 || t.t > bottom) continue;
-            const [a, b] = span(t.t, t.b);
+            const pad = t.big ? cellH : 0; // a banner letter reaches a row above and below its line
+            const [a, b] = span(t.t - pad, t.b + pad);
             for (let k = a; k <= b; k++) textByChunk[k].push(t);
         }
         const htmlBg = rgba(win.getComputedStyle(fd.documentElement).backgroundColor), bodyBg = rgba(win.getComputedStyle(fd.body).backgroundColor);
         const root = htmlBg[3] > 0.5 ? htmlBg : bodyBg[3] > 0.5 ? bodyBg : [255, 255, 255, 1];
-        return { cols, rows, cellW, cellH, byChunk, textByChunk, srcItems, links, fd, range, root: pack(root[0], root[1], root[2]), cut: height > bottom };
+        return { cols, rows, cellW, cellH, byChunk, textByChunk, srcItems, links, fd, range, root: pack(root[0], root[1], root[2]), cut: height > bottom, big };
     }
 
     // Where each letter of a text node landed, as (row, column, character) triples.
@@ -723,11 +890,14 @@ function init() {
         const sx = SW / d.cellW, sy = SH / d.cellH;
         g.setTransform(sx, 0, 0, sy, 0, -ci * CHUNK * SH);
         g.imageSmoothingQuality = 'high';
-        for (const it of d.byChunk[ci]) paintItem(g, it, sx, sy);
+        for (const it of d.byChunk[ci]) {
+            if (it.k === 'box' && it.la === undefined) it.la = lineKind(it, d);
+            paintItem(g, it, sx, sy, d.lines && it.la);
+        }
         g.setTransform(1, 0, 0, 1, 0, 0);
         return g.getImageData(0, 0, w, h).data;
     }
-    function paintItem(g, it, sx, sy) {
+    function paintItem(g, it, sx, sy, lined) {
         g.save();
         if (it.clip) { g.beginPath(); g.rect(it.clip.l, it.clip.t, it.clip.r - it.clip.l, it.clip.b - it.clip.t); g.clip(); }
         if (it.k === 'box') {
@@ -738,7 +908,7 @@ function init() {
             }
             // Lines at least one sub-pixel thick, so even hairlines come out as characters.
             const [t, r, b, l] = it.bw, minX = 1 / sx, minY = 1 / sy;
-            if (rad > 1 && t > 0 && t === r && r === b && b === l) {
+            if (lined) { /* drawn as line characters instead */ } else if (rad > 1 && t > 0 && t === r && r === b && b === l) {
                 g.strokeStyle = css4(it.bc[0]); g.lineWidth = Math.max(t, minX);
                 g.beginPath(); g.roundRect(it.x + t / 2, it.y + t / 2, it.w - t, it.h - t, Math.max(0, rad - t / 2)); g.stroke();
             } else {
@@ -796,6 +966,57 @@ function init() {
         for (let y = y0; y < y1 && n < 400; y += dh) for (let x = x0; x < x1 && n < 400; x += dw, n++) g.drawImage(im, x, y, dw, dh);
     }
 
+    // ---- line art: borders as - | + and buttons as [ ] ----
+    // What a box's border becomes in characters, or null to leave it painted.
+    function lineKind(it, d) {
+        const vis = it.bw.map((w, i) => w > 0 && it.bc[i][3] > 0.05);
+        if (it.inl || !vis.some(Boolean)) return null;
+        const [T, R, B, L] = vis, col = it.bc[vis.indexOf(true)], cw = d.cellW, ch = d.cellH;
+        if (it.h <= ch * 0.6 && it.w >= cw * 2) return { kind: 'h', code: it.h >= 3 ? 61 : 45, col };   // a rule: - or =
+        if (it.w <= cw * 0.6 && it.h >= ch * 1.5) return { kind: 'v', col };                            // a divider: |
+        if (it.h < ch * 2.2) return L && R && it.w >= cw * 3 ? { kind: 'br', col } : null;           // a button or field: [ ]
+        return { kind: 'box', col, T, R, B, L, round: it.rad > 4 };
+    }
+    // The border's colour, pushed far enough from the background behind it to read as a line.
+    const LINE_AMBER = 0x9c8350;
+    function lineColour(d, c, b) {
+        if (d.mode !== 'true' && d.mode !== 'color') return LINE_AMBER;
+        const bg = d.mode === 'true' ? [(b >> 16) & 255, (b >> 8) & 255, b & 255] : d.G.bg;
+        let rgb = [0, 1, 2].map((k) => bg[k] + (c[k] - bg[k]) * c[3]);
+        const lum = (x) => 0.3 * x[0] + 0.59 * x[1] + 0.11 * x[2], lb = lum(bg), l = lum(rgb);
+        if (Math.abs(l - lb) < 70) {
+            if (lb > 128) { const k = l > 0 ? Math.max(0, lb - 70) / l : 0; rgb = rgb.map((v) => v * k); }
+            else { const k = (Math.min(255, lb + 70) - l) / Math.max(1, 255 - l); rgb = rgb.map((v) => v + (255 - v) * k); }
+        }
+        return pack(...rgb);
+    }
+    function drawLine(d, c, it, r0, nr) {
+        const la = it.la, cw = d.cellW, chh = d.cellH, cols = d.cols, cl = it.clip;
+        const put = (row, col, code) => {
+            if (row < r0 || row >= r0 + nr || col < 0 || col >= cols) return;
+            if (cl) { const x = (col + 0.5) * cw, y = (row + 0.5) * chh; if (x < cl.l || x > cl.r || y < cl.t || y > cl.b) return; }
+            const i = (row - r0) * cols + col;
+            c.code[i] = code; c.fg[i] = lineColour(d, la.col, c.bg[i]); c.txt[i] = 1;
+        };
+        // Each edge in the cell its border line runs through (the middle of the line, for thick ones).
+        const half = (k) => Math.max(0.5, it.bw[k]) / 2;
+        const x0 = Math.floor((it.x + half(3)) / cw), x1 = Math.floor((it.x + it.w - half(1)) / cw);
+        const y0 = Math.floor((it.y + half(0)) / chh), y1 = Math.floor((it.y + it.h - half(2)) / chh);
+        if (la.kind === 'h') { const y = Math.floor((it.y + it.h / 2) / chh); for (let x = x0; x <= x1; x++) put(y, x, la.code); return; }
+        if (la.kind === 'v') { const x = Math.floor((it.x + it.w / 2) / cw); for (let y = Math.max(y0, r0); y <= Math.min(y1, r0 + nr - 1); y++) put(y, x, 124); return; }
+        if (la.kind === 'br') { const y = Math.floor((it.y + it.h / 2) / chh); put(y, x0, 91); put(y, x1, 93); return; }
+        for (let y = Math.max(y0, r0); y <= Math.min(y1, r0 + nr - 1); y++) {
+            if ((y === y0 && la.T) || (y === y1 && la.B)) { for (let x = x0; x <= x1; x++) put(y, x, 45); continue; }
+            if (la.L) put(y, x0, 124);
+            if (la.R) put(y, x1, 124);
+        }
+        const top = la.round ? 46 : 43, bot = la.round ? 39 : 43;
+        if (la.T && la.L) put(y0, x0, top);
+        if (la.T && la.R) put(y0, x1, top);
+        if (la.B && la.L) put(y1, x0, bot);
+        if (la.B && la.R) put(y1, x1, bot);
+    }
+
     // One chunk of the page: the painted parts converted to characters, then the page's text written in.
     function pageChunk(d, ci) {
         const r0 = ci * CHUNK, nr = Math.min(CHUNK, d.rows - r0), w = d.cols * SW, n = d.cols * nr;
@@ -809,15 +1030,15 @@ function init() {
             const xa = Math.max(0, Math.floor(it.x / d.cellW)), xb = Math.min(d.cols - 1, Math.floor((it.x + it.w) / d.cellW));
             for (let y = ya; y <= yb; y++) for (let x = xa; x <= xb; x++) c.link[(y - r0) * d.cols + x] = it.link;
         }
+        if (d.lines) for (const it of d.byChunk[ci]) if (it.la) drawLine(d, c, it, r0, nr);
         // the page's own text, letter for letter
         for (const t of d.textByChunk[ci]) {
             if (!t.chars) t.chars = measure(t, d);
             const ch = t.chars, [cr, cg, cb, ca] = t.color;
-            for (let j = 0; j < ch.length; j += 3) {
-                const row = ch[j] - r0, col = ch[j + 1];
-                if (row < 0 || row >= nr || col < 0 || col >= d.cols) continue;
+            const write = (row, col, code) => {
+                if (row < 0 || row >= nr || col < 0 || col >= d.cols) return;
                 const i = row * d.cols + col;
-                c.code[i] = ch[j + 2]; c.txt[i] = 1;
+                c.code[i] = code; c.txt[i] = 1;
                 if (t.link >= 0) c.link[i] = t.link;
                 if (d.mode === 'true') {
                     const b = c.bg[i], br = (b >> 16) & 255, bgn = (b >> 8) & 255, bb = b & 255;
@@ -825,6 +1046,14 @@ function init() {
                 } else if (d.mode === 'color') {
                     c.bg[i] = pack(...d.G.bg); c.fg[i] = pack(cr, cg, cb);
                 } else { c.bg[i] = PAGE; c.fg[i] = t.link >= 0 ? LINK : AMBER; }
+            };
+            for (let j = 0; j < ch.length; j += 3) {
+                const row = ch[j] - r0, col = ch[j + 1], code = ch[j + 2];
+                if (!t.big) { write(row, col, code); continue; }
+                // a banner letter, 3 × 3, centred on the letter's row; anything the font lacks stays plain
+                const gl = BANNER[String.fromCharCode(code).toUpperCase()];
+                if (!gl) { write(row, col + 1, code); continue; }
+                for (let k = 0; k < 9; k++) if (gl.charCodeAt(k) !== 32) write(row - 1 + Math.floor(k / 3), col + (k % 3), gl.charCodeAt(k));
             }
         }
         d.chunks.set(ci, c);
@@ -832,10 +1061,11 @@ function init() {
     }
 
     function pageDoc(L, mode) {
-        const d = { page: true, ...L, mode, aspect: L.cellH / L.cellW, cw: glyphSet().cw, noise: noiseFor(mode), G: null, chunks: new Map(), reborn: new Map() };
+        const d = { page: true, ...L, mode, lines: fx.lines, aspect: L.cellH / L.cellW, cw: glyphSet().cw, noise: noiseFor(mode), G: null, chunks: new Map(), reborn: new Map() };
         if (mode !== 'true') {
             const nr = Math.min(CHUNK, L.rows);
-            d.G = globalsOf(paintChunk(d, 0, nr), d.cols * SW * nr * SH);
+            // Measured against the page's own background, not whatever fills its first rows (a dark banner, say).
+            d.G = globalsOf(paintChunk(d, 0, nr), d.cols * SW * nr * SH, [(L.root >> 16) & 255, (L.root >> 8) & 255, L.root & 255]);
         }
         return d;
     }
@@ -850,7 +1080,9 @@ function init() {
         const k = c ? c.link[(row % CHUNK) * doc.cols + col] : -1;
         return k >= 0 ? doc.links[k] : null;
     }
-    function follow(href) {
+    // Where on the canvas a pointer event was, as fractions of its size: where a ripple starts.
+    const spot = (e) => { const b = cv.getBoundingClientRect(); return { u: clamp((e.clientX - b.left) / b.width, 0, 1), v: clamp((e.clientY - b.top) / b.height, 0, 1) }; };
+    function follow(href, e) {
         const to = new URL(href);
         if (doc?.page && to.hash && to.href.split('#')[0] === page.url.split('#')[0]) {
             const id = decodeURIComponent(to.hash.slice(1));
@@ -858,7 +1090,7 @@ function init() {
             if (el) { fling = false; target = clamp(el.getBoundingClientRect().top / doc.cellH, 0, maxScroll()); wake(); }
             return;
         }
-        run(to.href);
+        run(to.href, e ? spot(e) : null);
     }
 
     // ---- loading ----
@@ -869,12 +1101,13 @@ function init() {
         sizeView();
         pos = target = clamp(frac * doc.rows, 0, maxScroll());
         fling = false;
+        if (rippleNext) { trans = { phase: 'in', t0: performance.now(), ...rippleNext }; rippleNext = null; }
         wake();
     }
     async function render() {
         if (page) {
             const seq = ++layoutSeq, cols = colsNow();
-            if (!page.L || page.L.cols !== cols) {
+            if (!page.L || page.L.cols !== cols || page.L.big !== fx.headings) {
                 say(`laying out ${new URL(page.url).hostname} in characters…`);
                 const L = await layoutPage(cols, seq);
                 if (seq !== layoutSeq) return null; // a newer layout took over
@@ -893,7 +1126,7 @@ function init() {
         return true;
     }
 
-    async function run(raw) {
+    async function run(raw, at = null) {
         const url = normalize(raw);
         if (!url) { say('that doesn\'t look like a web address; try something like example.com', 'error'); input.focus(); return; }
         const mine = ++token;
@@ -902,8 +1135,15 @@ function init() {
         title.textContent = host; title.classList.remove('dim');
         open.href = url; open.hidden = false;
         go.disabled = true;
+        // Ripple from the click (or the middle): the old page dissolves now, the new one opens when it's ready.
+        const from = at ?? { u: 0.5, v: 0.5 }, old = doc ?? trans?.old;
+        if (fx.ripple && !isStill()) {
+            rippleNext = from;
+            trans = old ? { phase: 'out', t0: performance.now(), ...from, old, oldPos: doc ? pos : trans.oldPos } : null;
+        } else { trans = null; rippleNext = null; }
         doc = null; page = null; shot = null; pos = target = 0;
-        cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
+        if (!trans) cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
+        wake();
         try {
             say(`fetching ${host}…`);
             const html = await fetchPage(url, mine);
@@ -916,9 +1156,12 @@ function init() {
             say(`couldn't read ${host} directly; asking for a screenshot instead…`);
             const got = await screenshot(url, mine);
             if (mine !== token) return;
-            if (!got) { say('couldn\'t get that site; it may be down or block these services', 'error'); return; }
+            if (!got) { say('couldn\'t get that site; it may be down or block these services', 'error'); endRipple(); return; }
             shot = got;
             render();
+        } catch (err) {
+            if (mine === token) { say('something went wrong drawing that page', 'error'); endRipple(); }
+            console.error(err);
         } finally { if (mine === token) go.disabled = false; }
     }
 

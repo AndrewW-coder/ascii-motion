@@ -42,6 +42,15 @@
             <option value="color">colour</option>
             <option value="fine">fine</option>
           </select>
+          <details class="fx" id="mirror-fx">
+            <summary>effects</summary>
+            <div class="fx-menu">
+              <label><input type="checkbox" data-fx="headings"> big headings</label>
+              <label><input type="checkbox" data-fx="lines"> line-art borders</label>
+              <label><input type="checkbox" data-fx="ripple"> ripple between pages</label>
+              <label><input type="checkbox" data-fx="crt"> crt screen</label>
+            </div>
+          </details>
         </span>
       </div>
       <iframe id="mirror-frame" sandbox="allow-same-origin" title="the site, laid out off-screen to be drawn in characters" aria-hidden="true" tabindex="-1"></iframe>
@@ -56,7 +65,7 @@
       <a href="https://jina.ai/reader/" target="_blank" rel="noopener">r.jina.ai</a> and lays it out, without its scripts, in a monospace font:
       its text is kept letter for letter, and its boxes, lines and pictures are drawn in characters. Pictures are read
       from their own host or through <a href="https://wsrv.nl/" target="_blank" rel="noopener">images.weserv.nl</a>. Click a link to open
-      the next page here. If the page can't be read, it falls back to a screenshot
+      the next page here. <i>Effects</i> adds banner headings, line-art borders, a ripple between pages and a CRT screen. If the page can't be read, it falls back to a screenshot
       (<a href="https://www.thum.io/" target="_blank" rel="noopener">thum.io</a>, then
       <a href="https://s0.wp.com/mshots/v1/" target="_blank" rel="noopener">WordPress mShots</a>) drawn entirely in characters.
       The address you enter is sent to those services.</p>
