@@ -77,7 +77,7 @@ app.js         the stage: clock, scrubber, labels, input, resizing, export
 editor.html    the scene editor (editor.js, editor.css)
 embed.html     <ascii-motion> examples
 mirror.html    site to ascii: type a link, get the page redrawn in characters (mirror.js, mirror.css)
-visualizer.html music to ascii: a requested song, a shared tab, a file or the mic drawn in seven modes (visualizer.js, visualizer.css)
+visualizer.html music to ascii: a requested song, a shared tab, a file or the mic drawn in six modes (visualizer.js, visualizer.css)
 cli.mjs        play in a terminal, export to files
 test/          node motion/test/engine.test.mjs
 ```
@@ -141,14 +141,13 @@ Open `visualizer.html` (linked from the gallery header as *music → ascii*). So
   - bass, mid and treble levels;
   - loudness;
   - beats, counted when the bass jumps well above its recent average.
-- **Modes:** keys 1–7, or ← →.
+- **Modes:** keys 1–6, or ← →.
   1. **Bars:** a spectrum drawn with block characters `▁▂▃▄▅▆▇█`. Each bar has a falling peak `_`.
-  2. **Scope:** the waveform, triggered on a rising zero crossing so it holds still. It uses `-`, `/`, `\` and `|`, with phosphor trails and automatic gain.
-  3. **Radial:** the spectrum mirrored around a ring that swells on each beat, drawn with the `.:-=+*#%@` ramp.
-  4. **Waterfall:** a scrolling spectrogram, with the newest line on top.
-  5. **Tunnel:** stars fly at you faster as the music gets louder. A ring launches on every beat, and treble spins the tunnel.
-  6. **Rain:** character rain where each column falls at the speed of its own frequency band.
-  7. **Fire:** a fire automaton fuelled along the bottom, with bass in the middle and treble at the edges.
+  2. **Radial:** the spectrum mirrored around a ring that swells on each beat, drawn with the `.:-=+*#%@` ramp.
+  3. **Waterfall:** a scrolling spectrogram, with the newest line on top.
+  4. **Tunnel:** stars fly at you faster as the music gets louder. A ring launches on every beat, and treble spins the tunnel.
+  5. **Rain:** character rain where each column falls at the speed of its own frequency band.
+  6. **Fire:** a fire automaton fuelled along the bottom, with bass in the middle and treble at the edges.
 - **Controls:**
   - *Auto* changes mode every 32 beats.
   - *Colours* chooses each mode's own palette, or amber, fire, ice, phosphor or mono.

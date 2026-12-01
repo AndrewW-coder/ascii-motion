@@ -43,14 +43,13 @@ function put(x, y, c, l) {
 }
 function text(x, y, s, l) { let k = 0; for (const c of s) put(x + k++, y, c.codePointAt(0), l); }
 
-// A fading layer for modes that leave trails (scope, rain): what's drawn there dims a little every frame.
+// A fading layer for modes that leave trails (rain): what's drawn there dims a little every frame.
 let trC = new Uint32Array(0), trI = new Float32Array(0);
 function trailSet(x, y, c, v = 1) {
     if (x < 0 || y < 0 || x >= view.cols || y >= view.rows) return;
     const i = y * view.cols + x;
     trC[i] = c; trI[i] = Math.max(trI[i], v);
 }
-function trailFade(f) { for (let i = 0; i < trI.length; i++) trI[i] *= f; }
 function trailFlush(scale = 15) {
     for (let i = 0; i < trI.length; i++) if (trI[i] > 0.07) { ch[i] = trC[i]; lv[i] = clamp(Math.round(trI[i] * scale), 1, 15); }
 }
@@ -338,37 +337,6 @@ const modes = {
             }
         },
     },
-    scope: {
-        palette: 'phosphor', gain: 2,
-        reset() {},
-        draw(now, dt) {
-            const { cols, rows } = view, mid = (rows - 1) / 2;
-            trailFade(Math.exp(-dt / 70));
-            for (let x = 0; x < cols; x += 2) put(x, Math.round(mid), 183, 2);
-            for (let y = 0; y < rows; y += 2) put(cols >> 1, y, 183, 2);
-            // Start where the wave rises through zero so it stands still on screen.
-            let s0 = 0;
-            for (let i = 1; i < wave.length / 2; i++) if (wave[i - 1] < 128 && wave[i] >= 128) { s0 = i; break; }
-            const span = wave.length / 4;
-            let amp = 0;
-            for (let i = s0; i < s0 + span; i++) amp = Math.max(amp, Math.abs(wave[i] - 128));
-            this.gain += (clamp(0.85 / Math.max(amp / 128, 0.04), 1, 8) - this.gain) * Math.min(1, dt / 300);
-            let py = null;
-            for (let x = 0; x < cols; x++) {
-                const v = (wave[s0 + Math.floor((x * span) / cols)] - 128) / 128, y = Math.round(mid - v * this.gain * mid);
-                const yc = clamp(y, 0, rows - 1);
-                let c = 45;
-                if (py !== null) {
-                    const d = yc - py;
-                    if (Math.abs(d) === 1) c = d > 0 ? 92 : 47;
-                    else if (Math.abs(d) > 1) { for (let k = 1; k < Math.abs(d); k++) trailSet(x, py + Math.sign(d) * k, 124); c = d > 0 ? 92 : 47; }
-                }
-                trailSet(x, yc, c);
-                py = yc;
-            }
-            trailFlush();
-        },
-    },
     radial: {
         palette: 'amber', key: '', d: null, a: null,
         reset() { this.key = ''; },
@@ -526,7 +494,7 @@ function status(now) {
     lastSay = now;
     if (!src) { statusEl.textContent = 'ask for a song above: it plays whole in its own tab, which you share back here'; statusEl.dataset.kind = ''; return; }
     const t = src.player ? ` · ${clock(player.currentTime)} / ${clock(player.duration)}` : '';
-    statusEl.textContent = `${set.mode}${set.auto ? ' (auto)' : ''} · ${src.name}${src.paused ? ' (paused)' : ''}${t} · 1–7 modes, space ${src.live ? 'stops' : src.paused ? 'plays' : 'pauses'}`;
+    statusEl.textContent = `${set.mode}${set.auto ? ' (auto)' : ''} · ${src.name}${src.paused ? ' (paused)' : ''}${t} · 1–6 modes, space ${src.live ? 'stops' : src.paused ? 'plays' : 'pauses'}`;
     statusEl.dataset.kind = 'ok';
 }
 function sourceUI() {
@@ -584,7 +552,7 @@ function render(now) {
     if (set.crt) drawCrt(g, now);
 }
 function idleCard(now) {
-    const { cols, rows } = view, lines = ['music -> ascii', '', 'song>   ask for any song above', 'then    share its tab to see it', 'drop    a song of your own here', '1 - 7   change mode'];
+    const { cols, rows } = view, lines = ['music -> ascii', '', 'song>   ask for any song above', 'then    share its tab to see it', 'drop    a song of your own here', '1 - 6   change mode'];
     const w = Math.max(...lines.map((s) => s.length)) + 4, x0 = Math.floor((cols - w) / 2), y0 = Math.floor((rows - lines.length - 2) / 2);
     if (w > cols || lines.length + 2 > rows) return;
     for (let y = y0; y < y0 + lines.length + 2; y++) for (let x = x0; x < x0 + w; x++) { const i = y * cols + x; ch[i] = 0; lv[i] = 0; }
