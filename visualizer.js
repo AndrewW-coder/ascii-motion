@@ -4,7 +4,7 @@
 const $ = (id) => document.getElementById(id);
 const cv = $('viz-canvas'), statusEl = $('viz-status');
 const modeSel = $('viz-mode'), sizeSel = $('viz-size'), palSel = $('viz-palette');
-const btnDemo = $('src-demo'), btnMic = $('src-mic'), btnTab = $('src-tab'), btnFile = $('src-file'), fileIn = $('viz-file');
+const btnMic = $('src-mic'), btnTab = $('src-tab'), btnFile = $('src-file'), fileIn = $('viz-file');
 const btnPlay = $('viz-play'), btnAuto = $('viz-auto'), btnCrt = $('viz-crt'), btnFull = $('viz-full');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -75,74 +75,10 @@ function stopSource() {
     sourceUI();
 }
 
-// The demo song: an original loop in A minor (Am F C G) at 112 bpm with a kick, snare, hats, a saw bass and a
-// square-wave arpeggio, plus a little melody every other phrase. Scheduled a moment ahead on the audio clock.
-function startDemo() {
-    const a = audio();
-    stopSource();
-    if (a.state === 'suspended') a.resume();
-    const out = a.createGain();
-    out.gain.value = 0.55;
-    out.connect(analyser); out.connect(a.destination);
-    const noise = a.createBuffer(1, a.sampleRate, a.sampleRate), nd = noise.getChannelData(0);
-    for (let i = 0; i < nd.length; i++) nd[i] = rnd() * 2 - 1;
-    const hz = (m) => 440 * 2 ** ((m - 69) / 12), step = 60 / 112 / 4;
-    const chords = [[45, 57, 60, 64], [41, 53, 57, 60], [48, 55, 60, 64], [43, 55, 59, 62]];
-    const tune = [76, 0, 72, 0, 74, 0, 76, 79, 77, 0, 76, 74, 72, 0, 0, 0, 72, 0, 76, 0, 79, 0, 76, 74, 74, 0, 71, 0, 67, 0, 0, 0];
-    function env(g, t, peak, dur) {
-        g.gain.setValueAtTime(0.0001, t);
-        g.gain.exponentialRampToValueAtTime(peak, t + 0.006);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    }
-    function kick(t) {
-        const o = a.createOscillator(), g = a.createGain();
-        o.frequency.setValueAtTime(160, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.14);
-        env(g, t, 1, 0.38);
-        o.connect(g).connect(out); o.start(t); o.stop(t + 0.4);
-    }
-    function hiss(t, type, f, q, peak, dur) {
-        const s = a.createBufferSource(), fl = a.createBiquadFilter(), g = a.createGain();
-        s.buffer = noise; fl.type = type; fl.frequency.value = f; fl.Q.value = q;
-        env(g, t, peak, dur);
-        s.connect(fl).connect(g).connect(out); s.start(t, rnd() * 0.5); s.stop(t + dur + 0.02);
-    }
-    function tone(type, m, t, dur, peak, cutoff) {
-        const o = a.createOscillator(), fl = a.createBiquadFilter(), g = a.createGain();
-        o.type = type; o.frequency.value = hz(m);
-        fl.type = 'lowpass'; fl.frequency.setValueAtTime(cutoff * 2.5, t); fl.frequency.exponentialRampToValueAtTime(cutoff, t + dur * 0.6);
-        env(g, t, peak, dur);
-        o.connect(fl).connect(g).connect(out); o.start(t); o.stop(t + dur + 0.02);
-    }
-    let next = a.currentTime + 0.08, n = 0;
-    function schedule() {
-        while (next < a.currentTime + 0.15) {
-            const s = n % 16, bar = Math.floor(n / 16), c = chords[bar % 4], phrase = Math.floor(bar / 4);
-            if (s % 4 === 0) kick(next);
-            if (s === 4 || s === 12) { hiss(next, 'bandpass', 1900, 0.8, 0.55, 0.2); tone('triangle', 55, next, 0.08, 0.25, 900); }
-            if (s % 2 === 1) hiss(next, 'highpass', 7500, 0.7, s === 15 ? 0.16 : 0.09, s === 15 ? 0.2 : 0.05);
-            if (s % 2 === 0) tone('sawtooth', c[0] + (s % 8 === 6 ? 12 : 0), next, step * 1.7, 0.26, 420);
-            if (phrase > 0) tone('square', [c[1], c[2], c[3], c[1] + 12][[0, 1, 2, 3, 2, 1, 2, 3][s % 8]] + 12, next, step * 0.9, 0.05, 2600);
-            const m = tune[(bar % 2) * 16 + s];
-            if (phrase % 2 === 1 && m) tone('triangle', m, next, step * 3, 0.16, 3200);
-            next += step; n++;
-        }
-    }
-    schedule();
-    const timer = setInterval(schedule, 30);
-    src = {
-        kind: 'demo', name: 'demo song',
-        get paused() { return a.state === 'suspended'; },
-        toggle() { return a.state === 'suspended' ? a.resume() : a.suspend(); },
-        stop() { clearInterval(timer); out.disconnect(); },
-    };
-    sourceUI();
-}
-
-// An audio file or a song preview: one <audio> element, wired into the analyser once and reused for each.
+// An audio file of your own: one <audio> element, wired into the analyser once and reused for each.
 const player = new Audio();
-player.crossOrigin = 'anonymous'; // previews come from Apple's servers, which allow it; without it the analyser would hear silence
 let playerNode = null, playerUrl = '';
-player.addEventListener('ended', () => { say(`${src?.kind === 'song' ? 'the preview' : 'the song'} ended · space plays it again`); sourceUI(); });
+player.addEventListener('ended', () => { say('the song ended · space plays it again'); sourceUI(); });
 player.addEventListener('play', () => sourceUI());
 player.addEventListener('pause', () => sourceUI());
 async function playUrl(url, kind, name) {
@@ -190,40 +126,37 @@ async function searchSongs(q) {
         return;
     }
     if (seq !== songSeq) return;
-    // Up to five, with a preview, and no repeats of the same song by the same artist.
+    // Up to five, with no repeats of the same song by the same artist.
     const seen = new Set(), picks = [];
     for (const t of results) {
         const key = `${t.trackName}|${t.artistName}`.toLowerCase();
-        if (!t.previewUrl || seen.has(key)) continue;
+        if (!t.trackName || seen.has(key)) continue;
         seen.add(key); picks.push(t);
         if (picks.length === 5) break;
     }
     if (!picks.length) { note(`nothing found for “${q}” · try the artist and the song name`, 'error'); return; }
     songList.replaceChildren(...picks.map((t, k) => {
-        const li = document.createElement('li'), b = document.createElement('button'), pv = document.createElement('button');
+        const li = document.createElement('li'), b = document.createElement('button');
         li.className = 'song-row';
-        b.type = pv.type = 'button';
+        b.type = 'button';
         b.className = 'song-main';
         const num = document.createElement('span'), name = document.createElement('span'), who = document.createElement('span');
         num.className = 'song-n'; num.textContent = `${k + 1}`;
         name.className = 'song-name'; name.textContent = t.trackName;
         who.className = 'dim'; who.textContent = ` · ${t.artistName}${t.collectionName ? ` · ${t.collectionName}` : ''}${t.releaseDate ? ` (${t.releaseDate.slice(0, 4)})` : ''}`;
         b.append(num, name, who);
-        const label = `${t.trackName} · ${t.artistName}`, full = canShareTab();
-        b.title = full ? `play the whole song: opens it on ${SERVICES[songFrom.value].name}, then you share that tab` : `play a 30-second preview of ${t.trackName}`;
-        b.addEventListener('click', () => { pick(b); full ? fullSong(t, label) : preview(t, label); });
-        pv.className = 'song-pv'; pv.textContent = '30s'; pv.hidden = !full;
-        pv.title = `just play a 30-second preview of ${t.trackName}, right here`;
-        pv.addEventListener('click', () => { pick(b); preview(t, label); });
-        li.append(b, pv);
+        const label = `${t.trackName} · ${t.artistName}`;
+        b.title = `play the whole song: opens it on ${SERVICES[songFrom.value].name}, then you share that tab`;
+        b.addEventListener('click', () => { pick(b); fullSong(t, label); });
+        li.append(b);
         return li;
     }));
     songList.querySelector('button').focus();
     layout();
 }
 // Whole songs can't be streamed into a page from the big services, so a requested song opens on one of them in a new
-// tab, where you start it, and then that tab's sound is shared back here. Browsers that can't share a tab's sound
-// (phones, Safari, Firefox) get the 30-second preview instead.
+// tab, where you start it, and then that tab's sound is shared back here. Only Chrome and Edge on a computer can share
+// a tab's sound; elsewhere the song still opens, and the page says why it can't be drawn.
 const songFrom = $('song-from');
 const SERVICES = {
     youtube: { name: 'YouTube', url: (t) => `https://www.youtube.com/results?${new URLSearchParams({ search_query: `${t.artistName} ${t.trackName}` })}` },
@@ -235,11 +168,6 @@ const canShareTab = () => !!navigator.mediaDevices?.getDisplayMedia && !matchMed
 let pending = null; // { label, li }: a song opened in another tab, waiting for its tab to be shared
 function pick(b) { for (const x of songList.querySelectorAll('.song-main')) x.classList.toggle('is-picked', x === b); }
 function clearPending() { pending?.li.remove(); pending = null; layout(); }
-function preview(t, label) {
-    clearPending();
-    playUrl(t.previewUrl, 'song', label);
-    cv.focus({ preventScroll: true });
-}
 function fullSong(t, label) {
     clearPending();
     const svc = SERVICES[songFrom.value];
@@ -254,34 +182,36 @@ function fullSong(t, label) {
     go.title = 'choose the tab playing the song and tick “share tab audio” (Enter)';
     go.addEventListener('click', async () => { const p = pending; await startTab(label); if (src?.kind === 'tab' && pending === p) clearPending(); });
     li.append(msg, go);
+    if (!canShareTab()) {
+        msg.replaceChildren(`“${t.trackName}” opened on ${svc.name} (`, again, `), but this browser can't share a tab's sound, so it can't be drawn here · use Chrome or Edge on a computer`);
+        li.classList.add('error'); go.remove();
+    }
     songList.append(li);
     pending = { label, li, go };
-    say(`opened ${svc.name} in a new tab · start the song there, then share that tab`, 'ok');
+    if (canShareTab()) say(`opened ${svc.name} in a new tab · start the song there, then share that tab`, 'ok');
     layout();
 }
 // Coming back from the song's tab: the share button is ready, so Enter (or space) opens the picker.
-addEventListener('focus', () => { if (pending && src?.kind !== 'tab') pending.go.focus({ preventScroll: true }); });
+addEventListener('focus', () => { if (pending?.go.isConnected && src?.kind !== 'tab') pending.go.focus({ preventScroll: true }); });
 const SFROM = 'ascii-motion-viz-from';
 try { if (localStorage.getItem(SFROM) in SERVICES) songFrom.value = localStorage.getItem(SFROM); } catch {}
 songFrom.addEventListener('change', () => {
     try { localStorage.setItem(SFROM, songFrom.value); } catch {}
-    for (const b of songList.querySelectorAll('.song-main')) if (canShareTab()) b.title = `play the whole song: opens it on ${SERVICES[songFrom.value].name}, then you share that tab`;
+    for (const b of songList.querySelectorAll('.song-main')) b.title = `play the whole song: opens it on ${SERVICES[songFrom.value].name}, then you share that tab`;
 });
-songFrom.hidden = !canShareTab();
 songForm.addEventListener('submit', (e) => {
     e.preventDefault();
     const q = songQ.value.trim();
     if (q) searchSongs(q);
     else songQ.focus();
 });
-// Arrow keys move through the choices, 1-5 pick one, p plays the preview of the focused one; Esc goes back to the box.
+// Arrow keys move through the choices and 1-5 pick one; Esc goes back to the box.
 songList.addEventListener('keydown', (e) => {
     const bs = [...songList.querySelectorAll('.song-main')], i = bs.indexOf(document.activeElement);
     if (i < 0) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { bs[(i + (e.key === 'ArrowDown' ? 1 : bs.length - 1)) % bs.length].focus(); e.preventDefault(); e.stopPropagation(); }
     else if (e.key === 'Escape') { songQ.focus(); e.stopPropagation(); }
     else if (/^[1-5]$/.test(e.key) && bs[+e.key - 1]) { bs[+e.key - 1].click(); e.preventDefault(); e.stopPropagation(); }
-    else if (e.key.toLowerCase() === 'p' && !bs[i].nextElementSibling.hidden) { bs[i].nextElementSibling.click(); e.preventDefault(); e.stopPropagation(); }
 });
 
 // Another tab's sound: the browser's screen-sharing prompt, with "share tab audio" ticked, hands over a live stream
@@ -330,7 +260,7 @@ async function startMic() {
     try {
         stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     } catch (e) {
-        say(e?.name === 'NotAllowedError' ? 'microphone not allowed · the demo song and files still work' : `no microphone: ${e?.message ?? e}`, 'error');
+        say(e?.name === 'NotAllowedError' ? 'microphone not allowed · songs and files still work' : `no microphone: ${e?.message ?? e}`, 'error');
         return;
     }
     stopSource();
@@ -594,13 +524,12 @@ const clock = (t) => (isFinite(t) ? `${Math.floor(t / 60)}:${String(Math.floor(t
 function status(now) {
     if (now < sayHold || now - lastSay < 250) return;
     lastSay = now;
-    if (!src) { statusEl.textContent = 'pick a sound: the demo song, a file of your own (or drop one here), or the microphone'; statusEl.dataset.kind = ''; return; }
+    if (!src) { statusEl.textContent = 'ask for a song above: it plays whole in its own tab, which you share back here'; statusEl.dataset.kind = ''; return; }
     const t = src.player ? ` · ${clock(player.currentTime)} / ${clock(player.duration)}` : '';
     statusEl.textContent = `${set.mode}${set.auto ? ' (auto)' : ''} · ${src.name}${src.paused ? ' (paused)' : ''}${t} · 1–7 modes, space ${src.live ? 'stops' : src.paused ? 'plays' : 'pauses'}`;
     statusEl.dataset.kind = 'ok';
 }
 function sourceUI() {
-    btnDemo.classList.toggle('is-on', src?.kind === 'demo');
     btnFile.classList.toggle('is-on', src?.kind === 'file');
     if (src?.kind !== 'song') for (const x of songList.querySelectorAll('.is-picked')) x.classList.remove('is-picked');
     btnMic.classList.toggle('is-on', src?.kind === 'mic');
@@ -611,7 +540,7 @@ function sourceUI() {
     wake();
 }
 function toggle() {
-    if (!src) { startDemo(); return; }
+    if (!src) { if (pending?.go.isConnected) pending.go.click(); else songQ.focus(); return; }
     if (src.live) { stopSource(); return; }
     Promise.resolve(src.toggle()).finally(sourceUI);
 }
@@ -655,7 +584,7 @@ function render(now) {
     if (set.crt) drawCrt(g, now);
 }
 function idleCard(now) {
-    const { cols, rows } = view, lines = ['music -> ascii', '', 'song>   ask for any song above', 'space   play the demo song', 'drop    a song of your own here', '1 - 7   change mode'];
+    const { cols, rows } = view, lines = ['music -> ascii', '', 'song>   ask for any song above', 'then    share its tab to see it', 'drop    a song of your own here', '1 - 7   change mode'];
     const w = Math.max(...lines.map((s) => s.length)) + 4, x0 = Math.floor((cols - w) / 2), y0 = Math.floor((rows - lines.length - 2) / 2);
     if (w > cols || lines.length + 2 > rows) return;
     for (let y = y0; y < y0 + lines.length + 2; y++) for (let x = x0; x < x0 + w; x++) { const i = y * cols + x; ch[i] = 0; lv[i] = 0; }
@@ -723,7 +652,6 @@ function frame(now) {
 function wake() { if (!raf && onScreen && !document.hidden) { last = 0; raf = requestAnimationFrame(frame); } }
 
 // ---- wiring ----
-btnDemo.addEventListener('click', () => (src?.kind === 'demo' ? stopSource() : startDemo()));
 btnMic.addEventListener('click', () => (src?.kind === 'mic' ? stopSource() : startMic()));
 btnTab.addEventListener('click', () => (src?.kind === 'tab' ? stopSource() : startTab(pending?.label)));
 btnTab.hidden = !navigator.mediaDevices?.getDisplayMedia || matchMedia('(pointer: coarse)').matches;

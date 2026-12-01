@@ -77,7 +77,7 @@ app.js         the stage: clock, scrubber, labels, input, resizing, export
 editor.html    the scene editor (editor.js, editor.css)
 embed.html     <ascii-motion> examples
 mirror.html    site to ascii: type a link, get the page redrawn in characters (mirror.js, mirror.css)
-visualizer.html music to ascii: a demo song, a file or the mic drawn in seven modes (visualizer.js, visualizer.css)
+visualizer.html music to ascii: a requested song, a shared tab, a file or the mic drawn in seven modes (visualizer.js, visualizer.css)
 cli.mjs        play in a terminal, export to files
 test/          node motion/test/engine.test.mjs
 ```
@@ -120,18 +120,16 @@ Open `mirror.html` (linked from the gallery header as *site → ascii*) and type
 
 Open `visualizer.html` (linked from the gallery header as *music → ascii*). Sound is turned into characters on a full-window canvas.
 
-- **Sound:** pick one of three sources.
-  - *Demo song:* an original loop played by oscillators in the browser.
+- **Sound:** ask for a song, or pick one of the other sources. There is no built-in song and no preview clip: songs always play whole.
   - *File:* an audio file you pick, or drop anywhere on the page. It stays on your computer.
   - *Song request:* type an artist, a title or both in the `song>` box at the top.
     - The search goes to Apple's iTunes Search API, which allows requests from any page.
-    - Up to five matches with previews are offered, and repeats of the same song by the same artist are skipped.
-    - **Whole songs are the default.** Picking a match (click, or ↑ ↓ and Enter, or 1–5) opens it in a new tab on YouTube, Spotify, SoundCloud or Apple Music; the service is chosen next to the box and remembered.
+    - Up to five matches are offered, and repeats of the same song by the same artist are skipped.
+    - Picking a match (click, or ↑ ↓ and Enter, or 1–5) opens it in a new tab on YouTube, Spotify, SoundCloud or Apple Music; the service is chosen next to the box and remembered.
       - You start the song there and come back. *Share that tab ▸* is focused, so Enter opens the browser's picker.
       - Choose the song's tab and tick *share tab audio*; the *tab* source below then draws the whole song under its name.
-    - The *30s* button beside each match (or P) plays the 30-second preview right on the page instead.
-    - On phones and in browsers that can't share a tab's sound, picking a match plays the preview, and the service menu and *30s* buttons are hidden.
-    - Apple's audio servers allow cross-origin reads, so the analyser can hear the previews.
+    - On phones and in browsers that can't share a tab's sound, the song still opens, and the page says it can only be drawn in Chrome or Edge on a computer.
+    - With nothing playing, space shares the picked song's tab, or goes to the `song>` box.
   - *Tab:* whole songs from another tab, such as Spotify's web player, YouTube or SoundCloud.
     - It uses the browser's screen-sharing prompt: pick the tab and tick *share tab audio*.
     - The picture Chrome insists on is dropped at once, and the sound is only analysed, never replayed, so it isn't doubled.

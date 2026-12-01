@@ -32,7 +32,6 @@
       <div class="bar">
         <span class="group">
           <span class="dim">sound:</span>
-          <button type="button" id="src-demo" title="a short song made right here in the browser">demo song</button>
           <button type="button" id="src-file" title="play an audio file from your computer (or drop one on the screen)">file…</button>
           <button type="button" id="src-tab" title="hear a whole song playing in another tab (Spotify, YouTube…): pick the tab and tick &quot;share tab audio&quot;">tab</button>
           <button type="button" id="src-mic" title="listen through the microphone">mic</button>
@@ -69,16 +68,15 @@
       </div>
       <canvas id="viz-canvas" tabindex="0" aria-label="the music drawn in characters"></canvas>
       <div class="bar" id="viz-foot">
-        <span id="viz-status" class="dim">pick a sound: the demo song, a file of your own, or the microphone</span>
+        <span id="viz-status" class="dim">ask for a song above: it plays whole in its own tab, which you share back here</span>
       </div>
     </section>
 
     <p class="hint">A song you ask for is looked up in Apple's iTunes catalogue (your search is sent to Apple), and
       up to five matches are offered. Picking one plays the whole song: it opens on YouTube (or Spotify, SoundCloud,
-      Apple Music) in a new tab, you start it there, come back and share that tab. <i>30s</i> plays a 30-second preview
-      right here instead, and is what you get on phones and in browsers that can't share a tab's sound.
+      Apple Music) in a new tab, you start it there, come back and share that tab (Chrome or Edge on a computer).
       The sound is read with the Web Audio API: its spectrum and waveform, sixty times a second, become
-      characters. The demo song is played by oscillators in your browser; a file you pick or drop stays on your
+      characters. A file you pick or drop stays on your
       computer. <i>Tab</i> plays whole songs: start one in another tab (Spotify, YouTube, SoundCloud…), press <i>tab</i>,
       choose that tab and tick “share tab audio” (Chrome or Edge on a computer). Shared tabs and the microphone are only listened to, never recorded or sent anywhere.
       Keys: <b>1</b>–<b>7</b> or <b>← →</b> change mode, <b>space</b> pauses, <b>a</b> auto, <b>c</b> crt, <b>f</b> full screen.</p>

@@ -1,7 +1,6 @@
 /* music → ascii: builds on mirror.css (header, panel, bars, buttons). */
 #viz-panel .bar { gap: 8px; }
 #viz-panel .group { flex-wrap: wrap; }
-#src-demo { color: var(--accent); }
 .is-on { background: var(--accent); color: var(--bg) !important; border-color: var(--accent) !important; }
 #viz-status[data-kind="error"] { color: var(--err); }
 #viz-status[data-kind="ok"] { color: var(--fg); }
@@ -37,12 +36,11 @@
 #song-results[hidden] { display: none; }
 .song-row { display: flex; gap: 3px; }
 .song-row .song-main { flex: 1; min-width: 0; }
-.song-pv { color: var(--dim); padding: 5px 10px; }
-.song-pv:hover, .song-pv:focus-visible { color: var(--accent); border-color: var(--accent); }
 .song-share { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; padding: 6px 2px; color: var(--fg); }
 .song-go { color: var(--bg); background: var(--accent); border-color: var(--accent); }
 .song-go:focus-visible { outline: 1px solid var(--fg); outline-offset: 2px; }
 #song-from { padding: 6px 8px; font-size: 13px; }
 #song-from[hidden] { display: none; }
-#song-results .song-pv, #song-results .song-go { width: auto; flex: none; }
+#song-results .song-go { width: auto; flex: none; }
 #song-results .song-go { background: var(--accent); color: var(--bg); }
+.song-share.error { color: var(--err); }
