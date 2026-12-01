@@ -123,6 +123,11 @@ Open `visualizer.html` (linked from the gallery header as *music → ascii*). So
 - **Sound:** pick one of three sources.
   - *Demo song:* an original loop played by oscillators in the browser.
   - *File:* an audio file you pick, or drop anywhere on the page. It stays on your computer.
+  - *Song request:* type an artist, a title or both in the `song>` box at the top.
+    - The search goes to Apple's iTunes Search API, which allows requests from any page.
+    - Up to five matches with previews are offered, and repeats of the same song by the same artist are skipped.
+    - Click one, or use ↑ ↓ and Enter (or 1–5) in the list, to play its 30-second preview through the visualizer.
+    - Apple's audio servers allow cross-origin reads, so the analyser can hear the previews.
   - *Mic:* the microphone, listened to only. It isn't sent to the speakers, recorded or uploaded.
 - **Reading the sound:** a Web Audio `AnalyserNode` gives the spectrum and waveform each frame. From them the page works out:
   - a log-spaced spectrum, sized to whatever a mode needs;

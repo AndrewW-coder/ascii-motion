@@ -2,7 +2,7 @@
 // The sound comes from a little song played by oscillators, an audio file or the microphone. An AnalyserNode reads
 // its spectrum and waveform every frame, and the chosen mode turns them into characters on a grid.
 const $ = (id) => document.getElementById(id);
-const cv = $('viz-canvas'), statusEl = $('viz-status'), titleEl = $('viz-title');
+const cv = $('viz-canvas'), statusEl = $('viz-status');
 const modeSel = $('viz-mode'), sizeSel = $('viz-size'), palSel = $('viz-palette');
 const btnDemo = $('src-demo'), btnMic = $('src-mic'), btnFile = $('src-file'), fileIn = $('viz-file');
 const btnPlay = $('viz-play'), btnAuto = $('viz-auto'), btnCrt = $('viz-crt'), btnFull = $('viz-full');
@@ -138,31 +138,101 @@ function startDemo() {
     sourceUI();
 }
 
-// An audio file: one <audio> element, wired into the analyser once and reused for every file.
+// An audio file or a song preview: one <audio> element, wired into the analyser once and reused for each.
 const player = new Audio();
+player.crossOrigin = 'anonymous'; // previews come from Apple's servers, which allow it; without it the analyser would hear silence
 let playerNode = null, playerUrl = '';
-player.addEventListener('ended', () => { say('the song ended · space plays it again'); sourceUI(); });
+player.addEventListener('ended', () => { say(`${src?.kind === 'song' ? 'the preview' : 'the song'} ended · space plays it again`); sourceUI(); });
 player.addEventListener('play', () => sourceUI());
 player.addEventListener('pause', () => sourceUI());
-async function startFile(file) {
-    if (!file) return;
-    if (!/^audio\//.test(file.type) && !/\.(mp3|wav|ogg|oga|flac|m4a|aac|opus|webm)$/i.test(file.name)) { say(`${file.name} doesn't look like an audio file`, 'error'); return; }
+async function playUrl(url, kind, name) {
     const a = audio();
     stopSource();
     if (a.state === 'suspended') a.resume();
-    if (playerUrl) URL.revokeObjectURL(playerUrl);
-    player.src = playerUrl = URL.createObjectURL(file);
+    if (playerUrl) { URL.revokeObjectURL(playerUrl); playerUrl = ''; }
+    player.src = url;
     if (!playerNode) playerNode = a.createMediaElementSource(player);
     playerNode.connect(analyser); playerNode.connect(a.destination);
     src = {
-        kind: 'file', name: file.name.replace(/\.[^.]+$/, ''),
+        kind, name, player: true,
         get paused() { return player.paused; },
         toggle() { return player.paused ? player.play() : player.pause(); },
         stop() { player.pause(); playerNode.disconnect(); },
     };
     sourceUI();
-    try { await player.play(); } catch { say(`couldn't play ${file.name}: the browser may not know this format`, 'error'); }
+    try { await player.play(); } catch (e) { if (e?.name !== 'AbortError' && src?.player) say(`couldn't play ${name}${kind === 'file' ? ': the browser may not know this format' : ''}`, 'error'); }
 }
+function startFile(file) {
+    if (!file) return;
+    if (!/^audio\//.test(file.type) && !/\.(mp3|wav|ogg|oga|flac|m4a|aac|opus|webm)$/i.test(file.name)) { say(`${file.name} doesn't look like an audio file`, 'error'); return; }
+    const url = URL.createObjectURL(file);
+    playUrl(url, 'file', file.name.replace(/\.[^.]+$/, ''));
+    playerUrl = url;
+}
+
+// ---- requesting a song: search Apple's iTunes catalogue and offer up to five 30-second previews ----
+const songForm = $('song-form'), songQ = $('song-q'), songList = $('song-results');
+let songSeq = 0;
+async function searchSongs(q) {
+    const seq = ++songSeq;
+    songList.replaceChildren();
+    songList.hidden = false;
+    const note = (t, kind = '') => { const li = document.createElement('li'); li.className = `song-note ${kind}`; li.textContent = t; songList.replaceChildren(li); };
+    note(`searching for “${q}”…`);
+    layout();
+    let results;
+    try {
+        const r = await fetch(`https://itunes.apple.com/search?${new URLSearchParams({ term: q, media: 'music', entity: 'song', limit: '12' })}`);
+        if (!r.ok) throw new Error(`the search answered ${r.status}`);
+        results = (await r.json()).results ?? [];
+    } catch (e) {
+        if (seq === songSeq) note(`couldn't search: ${e.message ?? e}`, 'error');
+        return;
+    }
+    if (seq !== songSeq) return;
+    // Up to five, with a preview, and no repeats of the same song by the same artist.
+    const seen = new Set(), picks = [];
+    for (const t of results) {
+        const key = `${t.trackName}|${t.artistName}`.toLowerCase();
+        if (!t.previewUrl || seen.has(key)) continue;
+        seen.add(key); picks.push(t);
+        if (picks.length === 5) break;
+    }
+    if (!picks.length) { note(`nothing found for “${q}” · try the artist and the song name`, 'error'); return; }
+    songList.replaceChildren(...picks.map((t, k) => {
+        const li = document.createElement('li'), b = document.createElement('button');
+        b.type = 'button';
+        const num = document.createElement('span'), name = document.createElement('span'), who = document.createElement('span');
+        num.className = 'song-n'; num.textContent = `${k + 1}`;
+        name.className = 'song-name'; name.textContent = t.trackName;
+        who.className = 'dim'; who.textContent = ` · ${t.artistName}${t.collectionName ? ` · ${t.collectionName}` : ''}${t.releaseDate ? ` (${t.releaseDate.slice(0, 4)})` : ''}`;
+        b.append(num, name, who);
+        b.title = `play a 30-second preview of ${t.trackName}`;
+        b.addEventListener('click', () => {
+            for (const x of songList.querySelectorAll('button')) x.classList.toggle('is-picked', x === b);
+            playUrl(t.previewUrl, 'song', `${t.trackName} · ${t.artistName}`);
+            cv.focus({ preventScroll: true });
+        });
+        li.append(b);
+        return li;
+    }));
+    songList.querySelector('button').focus();
+    layout();
+}
+songForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const q = songQ.value.trim();
+    if (q) searchSongs(q);
+    else songQ.focus();
+});
+// Arrow keys move through the choices; Esc goes back to the box.
+songList.addEventListener('keydown', (e) => {
+    const bs = [...songList.querySelectorAll('button')], i = bs.indexOf(document.activeElement);
+    if (i < 0) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { bs[(i + (e.key === 'ArrowDown' ? 1 : bs.length - 1)) % bs.length].focus(); e.preventDefault(); e.stopPropagation(); }
+    else if (e.key === 'Escape') { songQ.focus(); e.stopPropagation(); }
+    else if (/^[1-5]$/.test(e.key) && bs[+e.key - 1]) { bs[+e.key - 1].click(); e.preventDefault(); e.stopPropagation(); }
+});
 
 async function startMic() {
     const a = audio();
@@ -437,17 +507,17 @@ function status(now) {
     if (now < sayHold || now - lastSay < 250) return;
     lastSay = now;
     if (!src) { statusEl.textContent = 'pick a sound: the demo song, a file of your own (or drop one here), or the microphone'; statusEl.dataset.kind = ''; return; }
-    const t = src.kind === 'file' ? ` · ${clock(player.currentTime)} / ${clock(player.duration)}` : '';
+    const t = src.player ? ` · ${clock(player.currentTime)} / ${clock(player.duration)}` : '';
     statusEl.textContent = `${set.mode}${set.auto ? ' (auto)' : ''} · ${src.name}${src.paused ? ' (paused)' : ''}${t} · 1–7 modes, space ${src.kind === 'mic' ? 'stops' : src.paused ? 'plays' : 'pauses'}`;
     statusEl.dataset.kind = 'ok';
 }
 function sourceUI() {
     btnDemo.classList.toggle('is-on', src?.kind === 'demo');
     btnFile.classList.toggle('is-on', src?.kind === 'file');
+    if (src?.kind !== 'song') for (const x of songList.querySelectorAll('.is-picked')) x.classList.remove('is-picked');
     btnMic.classList.toggle('is-on', src?.kind === 'mic');
     btnPlay.disabled = !src;
     btnPlay.textContent = src?.kind === 'mic' ? 'stop' : src?.paused ? 'play' : 'pause';
-    titleEl.textContent = src?.kind === 'file' ? src.name : '';
     lastSay = 0;
     wake();
 }
@@ -496,7 +566,7 @@ function render(now) {
     if (set.crt) drawCrt(g, now);
 }
 function idleCard(now) {
-    const { cols, rows } = view, lines = ['music -> ascii', '', 'space   play the demo song', 'drop    a song of your own here', '1 - 7   change mode'];
+    const { cols, rows } = view, lines = ['music -> ascii', '', 'song>   ask for any song above', 'space   play the demo song', 'drop    a song of your own here', '1 - 7   change mode'];
     const w = Math.max(...lines.map((s) => s.length)) + 4, x0 = Math.floor((cols - w) / 2), y0 = Math.floor((rows - lines.length - 2) / 2);
     if (w > cols || lines.length + 2 > rows) return;
     for (let y = y0; y < y0 + lines.length + 2; y++) for (let x = x0; x < x0 + w; x++) { const i = y * cols + x; ch[i] = 0; lv[i] = 0; }
