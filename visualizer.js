@@ -43,17 +43,6 @@ function put(x, y, c, l) {
 }
 function text(x, y, s, l) { let k = 0; for (const c of s) put(x + k++, y, c.codePointAt(0), l); }
 
-// A fading layer for modes that leave trails (rain): what's drawn there dims a little every frame.
-let trC = new Uint32Array(0), trI = new Float32Array(0);
-function trailSet(x, y, c, v = 1) {
-    if (x < 0 || y < 0 || x >= view.cols || y >= view.rows) return;
-    const i = y * view.cols + x;
-    trC[i] = c; trI[i] = Math.max(trI[i], v);
-}
-function trailFlush(scale = 15) {
-    for (let i = 0; i < trI.length; i++) if (trI[i] > 0.07) { ch[i] = trC[i]; lv[i] = clamp(Math.round(trI[i] * scale), 1, 15); }
-}
-
 // ---- sound ----
 let ac = null, analyser = null, src = null;
 let freq = new Uint8Array(1024), wave = new Uint8Array(2048).fill(128);
@@ -418,51 +407,54 @@ const modes = {
             if (A.kick > 0.3) put(Math.round(cx), Math.round(cy), 64, 15 * A.kick);
         },
     },
-    rain: {
-        palette: 'phosphor', drops: [],
-        reset() { this.drops = []; },
-        draw(now, dt) {
-            const { cols, rows } = view, s = spectrum(cols), G = code('01<>{}[]/\\|=+*#%&$?;:');
-            if (this.drops.length !== cols) this.drops = Array.from({ length: cols }, () => ({ y: rows + 10, len: 8 }));
-            for (let x = 0; x < cols; x++) for (let y = 0; y < rows; y++) trI[y * cols + x] *= Math.exp(-dt / (90 + s[x] * 500));
-            for (let x = 0; x < cols; x++) {
-                const d = this.drops[x], v = s[x];
-                if (d.y > rows + 2) { if (rnd() < (0.004 + v * v * 0.25 + A.kick * 0.05) * (dt / 16)) d.y = -rnd() * 4; else continue; }
-                const prev = Math.floor(d.y);
-                d.y += dt * (0.008 + v * 0.05 + A.kick * 0.02) * (reduced.matches ? 0.5 : 1);
-                for (let y = prev + 1; y <= Math.floor(d.y); y++) trailSet(x, y, G[Math.floor(rnd() * G.length)]);
-            }
-            // A few trail characters change as they fade.
-            for (let k = 0; k < cols; k++) { const i = Math.floor(rnd() * trC.length); if (trI[i] > 0.1) trC[i] = G[Math.floor(rnd() * G.length)]; }
-            trailFlush(12);
-            for (let x = 0; x < cols; x++) { const y = Math.floor(this.drops[x].y); if (y >= 0 && y < rows) put(x, y, trC[y * cols + x] || 48, 15); }
+    ripples: {
+        // The pond is simulated on square cells (each character covers about two rows of it), so the rings stay round.
+        palette: 'ice', a: null, b: null, W: 0, H: 0, acc: 0, beats: 0, splashes: [],
+        reset() { this.a = null; this.splashes = []; },
+        // A drop: a smooth dent of radius r (in cell widths) at character x, y.
+        drop(x, y, r, s) {
+            const { W, H } = this, sy = y * view.aspect, R = Math.ceil(r);
+            for (let py = Math.max(1, Math.floor(sy - R)); py <= Math.min(H - 2, Math.ceil(sy + R)); py++)
+                for (let px = Math.max(1, x - R); px <= Math.min(W - 2, x + R); px++) {
+                    const d = Math.hypot(px - x, py - sy);
+                    if (d < r) this.a[py * W + px] -= (s * (1 + Math.cos((Math.PI * d) / r))) / 2;
+                }
+            this.splashes.push({ x, y, t: 0 });
         },
-    },
-    fire: {
-        palette: 'fire', heat: null, acc: 0,
-        reset() { this.heat = null; },
         draw(now, dt) {
-            const { cols, rows } = view, W = cols, H = rows + 2;
-            if (!this.heat || this.heat.length !== W * H) this.heat = new Float32Array(W * H);
-            const h = this.heat, s = spectrum(64), cool = 1.6 / (0.8 * rows);
-            this.acc = Math.min(this.acc + dt, 200);
-            while (this.acc > 30) {
-                this.acc -= 30;
-                // The fuel along the bottom: bass in the middle, treble at the edges.
-                for (let x = 0; x < W; x++) {
-                    const t = Math.abs(x - (W - 1) / 2) / ((W - 1) / 2), v = clamp(at(s, t) * 1.7 + A.kick * 0.3, 0, 1);
-                    h[(H - 1) * W + x] = h[(H - 2) * W + x] = v * (0.6 + 0.4 * rnd());
-                }
-                for (let y = 0; y < H - 2; y++) for (let x = 0; x < W; x++) {
-                    const b = (y + 1) * W, l = x > 0 ? x - 1 : x, r = x < W - 1 ? x + 1 : x;
-                    const v = (h[b + l] + h[b + x] + h[b + r] + h[b + W + x]) / 4 - rnd() * cool;
-                    h[y * W + x] = v > 0 ? v : 0;
+            const { cols, rows, aspect } = view, W = cols, H = Math.max(3, Math.round(rows * aspect));
+            if (!this.a || this.W !== W || this.H !== H) {
+                this.W = W; this.H = H; this.a = new Float32Array(W * H); this.b = new Float32Array(W * H); this.beats = A.beats;
+            }
+            const spot = () => [1 + Math.floor(rnd() * (cols - 2)), 1 + Math.floor(rnd() * (rows - 2))];
+            // A big drop on every beat, small ones as often as the mids and treble are loud.
+            if (A.beats !== this.beats) { this.beats = A.beats; this.drop(...spot(), 1.6 + A.bass * 1.4, 1.1 + A.bass); }
+            const rate = (A.mid * 0.4 + A.high * 1.2) * 0.002 * dt * (reduced.matches ? 0.4 : 1);
+            for (let k = Math.floor(rate) + (rnd() < rate % 1 ? 1 : 0); k > 0; k--) this.drop(...spot(), 1.2, 0.45 + A.high * 0.5);
+            // The wave equation, two steps every 33 ms.
+            this.acc = Math.min(this.acc + dt, 150);
+            while (this.acc > 16.5) {
+                this.acc -= 16.5;
+                const a = this.a, b = this.b;
+                for (let y = 1; y < H - 1; y++) for (let x = 1, i = y * W + 1; x < W - 1; x++, i++)
+                    b[i] = (2 * a[i] - b[i] + 0.5 * (a[i - 1] + a[i + 1] + a[i - W] + a[i + W] - 4 * a[i])) * 0.984;
+                this.a = b; this.b = a;
+            }
+            // Crests are drawn along the ring with - / | \ (across the slope), troughs as faint dots.
+            const a = this.a;
+            for (let y = 0; y < rows; y++) {
+                const r = clamp(Math.round((y + 0.5) * aspect - 0.5), 1, H - 2) * W;
+                for (let x = 1; x < cols - 1; x++) {
+                    const i = r + x, h = a[i];
+                    if (h < -0.15) { put(x, y, 46, 2 - h * 6); continue; }
+                    if (h < 0.14) continue;
+                    const gx = a[i + 1] - a[i - 1], gy = a[i + W] - a[i - W];
+                    const c = Math.abs(gx) > 2 * Math.abs(gy) ? 124 : Math.abs(gy) > 2 * Math.abs(gx) ? 45 : gx * gy > 0 ? 47 : 92;
+                    put(x, y, h > 0.8 ? 35 : c, 4 + h * 14);
                 }
             }
-            for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-                const v = h[y * W + x];
-                if (v > 0.06) put(x, y, RAMPC[clamp(Math.round(v * 13), 1, 9)], v * 18);
-            }
+            this.splashes = this.splashes.filter((s) => (s.t += dt) < 260);
+            for (const s of this.splashes) put(s.x, s.y, s.t < 110 ? 42 : 111, 15 - s.t / 30);
         },
     },
 };
@@ -478,7 +470,6 @@ let autoAt = 0, autoBeats = 0;
 function setMode(m) {
     set.mode = m; modeSel.value = m; save();
     modes[m].reset();
-    trC.fill(0); trI.fill(0);
     autoAt = performance.now(); autoBeats = A.beats;
     lastSay = 0;
 }
@@ -494,7 +485,7 @@ function status(now) {
     lastSay = now;
     if (!src) { statusEl.textContent = 'ask for a song above: it plays whole in its own tab, which you share back here'; statusEl.dataset.kind = ''; return; }
     const t = src.player ? ` · ${clock(player.currentTime)} / ${clock(player.duration)}` : '';
-    statusEl.textContent = `${set.mode}${set.auto ? ' (auto)' : ''} · ${src.name}${src.paused ? ' (paused)' : ''}${t} · 1–6 modes, space ${src.live ? 'stops' : src.paused ? 'plays' : 'pauses'}`;
+    statusEl.textContent = `${set.mode}${set.auto ? ' (auto)' : ''} · ${src.name}${src.paused ? ' (paused)' : ''}${t} · 1–5 modes, space ${src.live ? 'stops' : src.paused ? 'plays' : 'pauses'}`;
     statusEl.dataset.kind = 'ok';
 }
 function sourceUI() {
@@ -530,7 +521,7 @@ function resize() {
     view.ox = (W - view.cols * view.cellW) / 2; view.oy = (H - view.rows * view.cellH) / 2;
     view.aspect = view.cellH / view.cellW;
     const n = view.cols * view.rows;
-    ch = new Uint32Array(n); lv = new Uint8Array(n); trC = new Uint32Array(n); trI = new Float32Array(n);
+    ch = new Uint32Array(n); lv = new Uint8Array(n);
     specs.clear();
     for (const m of Object.values(modes)) m.reset();
     crt = null;
@@ -552,7 +543,7 @@ function render(now) {
     if (set.crt) drawCrt(g, now);
 }
 function idleCard(now) {
-    const { cols, rows } = view, lines = ['music -> ascii', '', 'song>   ask for any song above', 'then    share its tab to see it', 'drop    a song of your own here', '1 - 6   change mode'];
+    const { cols, rows } = view, lines = ['music -> ascii', '', 'song>   ask for any song above', 'then    share its tab to see it', 'drop    a song of your own here', '1 - 5   change mode'];
     const w = Math.max(...lines.map((s) => s.length)) + 4, x0 = Math.floor((cols - w) / 2), y0 = Math.floor((rows - lines.length - 2) / 2);
     if (w > cols || lines.length + 2 > rows) return;
     for (let y = y0; y < y0 + lines.length + 2; y++) for (let x = x0; x < x0 + w; x++) { const i = y * cols + x; ch[i] = 0; lv[i] = 0; }

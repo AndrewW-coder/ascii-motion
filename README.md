@@ -77,7 +77,7 @@ app.js         the stage: clock, scrubber, labels, input, resizing, export
 editor.html    the scene editor (editor.js, editor.css)
 embed.html     <ascii-motion> examples
 mirror.html    site to ascii: type a link, get the page redrawn in characters (mirror.js, mirror.css)
-visualizer.html music to ascii: a requested song, a shared tab, a file or the mic drawn in six modes (visualizer.js, visualizer.css)
+visualizer.html music to ascii: a requested song, a shared tab, a file or the mic drawn in five modes (visualizer.js, visualizer.css)
 cli.mjs        play in a terminal, export to files
 test/          node motion/test/engine.test.mjs
 ```
@@ -141,13 +141,12 @@ Open `visualizer.html` (linked from the gallery header as *music → ascii*). So
   - bass, mid and treble levels;
   - loudness;
   - beats, counted when the bass jumps well above its recent average.
-- **Modes:** keys 1–6, or ← →.
+- **Modes:** keys 1–5, or ← →.
   1. **Bars:** a spectrum drawn with block characters `▁▂▃▄▅▆▇█`. Each bar has a falling peak `_`.
   2. **Radial:** the spectrum mirrored around a ring that swells on each beat, drawn with the `.:-=+*#%@` ramp.
   3. **Waterfall:** a scrolling spectrogram, with the newest line on top.
   4. **Tunnel:** stars fly at you faster as the music gets louder. A ring launches on every beat, and treble spins the tunnel.
-  5. **Rain:** character rain where each column falls at the speed of its own frequency band.
-  6. **Fire:** a fire automaton fuelled along the bottom, with bass in the middle and treble at the edges.
+  5. **Ripples:** a pond. Every beat drops a stone somewhere (bigger with more bass), the mids and treble patter smaller drops, and the rings spread, cross, bounce off the banks and fade by the wave equation. It runs on square cells so the rings stay round; crests are drawn along the ring with `- / | \`, troughs as faint dots, and each drop splashes `*` then `o`.
 - **Controls:**
   - *Auto* changes mode every 32 beats.
   - *Colours* chooses each mode's own palette, or amber, fire, ice, phosphor or mono.
@@ -156,7 +155,7 @@ Open `visualizer.html` (linked from the gallery header as *music → ascii*). So
   - ⤢ goes full screen.
   - Space pauses, and A, C and F toggle auto, CRT and full screen.
   - Settings are remembered in the browser.
-- **Reduced motion:** the radial mode stops turning, the tunnel and rain slow down, and the CRT keeps only its still parts.
+- **Reduced motion:** the radial mode stops turning, the tunnel slows down and the ripples get fewer drops, and the CRT keeps only its still parts.
 
 ## Scene editor
 
