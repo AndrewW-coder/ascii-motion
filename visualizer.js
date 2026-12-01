@@ -4,7 +4,7 @@
 const $ = (id) => document.getElementById(id);
 const cv = $('viz-canvas'), statusEl = $('viz-status');
 const modeSel = $('viz-mode'), sizeSel = $('viz-size'), palSel = $('viz-palette');
-const btnDemo = $('src-demo'), btnMic = $('src-mic'), btnFile = $('src-file'), fileIn = $('viz-file');
+const btnDemo = $('src-demo'), btnMic = $('src-mic'), btnTab = $('src-tab'), btnFile = $('src-file'), fileIn = $('viz-file');
 const btnPlay = $('viz-play'), btnAuto = $('viz-auto'), btnCrt = $('viz-crt'), btnFull = $('viz-full');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -234,6 +234,44 @@ songList.addEventListener('keydown', (e) => {
     else if (/^[1-5]$/.test(e.key) && bs[+e.key - 1]) { bs[+e.key - 1].click(); e.preventDefault(); e.stopPropagation(); }
 });
 
+// Another tab's sound: the browser's screen-sharing prompt, with "share tab audio" ticked, hands over a live stream
+// of whatever that tab plays (Spotify, YouTube, SoundCloud…), so whole songs can be drawn. Chrome and Edge on desktop.
+async function startTab() {
+    const a = audio();
+    if (!navigator.mediaDevices?.getDisplayMedia) { say('this browser can’t share another tab’s sound · try Chrome or Edge on a computer', 'error'); return; }
+    say('pick the tab that plays your song, and tick “share tab audio”…');
+    let stream;
+    try {
+        // Chrome only offers sound alongside a picture, so a picture is asked for and dropped straight away.
+        stream = await navigator.mediaDevices.getDisplayMedia({
+            video: true,
+            audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false },
+            selfBrowserSurface: 'exclude', systemAudio: 'include', surfaceSwitching: 'include', preferCurrentTab: false,
+        });
+    } catch (e) {
+        say(e?.name === 'NotAllowedError' ? 'no tab shared · the other sources still work' : `couldn’t share a tab: ${e?.message ?? e}`, e?.name === 'NotAllowedError' ? '' : 'error');
+        return;
+    }
+    const sound = stream.getAudioTracks()[0];
+    stream.getVideoTracks().forEach((t) => t.stop());
+    if (!sound) {
+        stream.getTracks().forEach((t) => t.stop());
+        say('that share had no sound · share a browser tab and tick “share tab audio” (a window can’t share sound)', 'error');
+        return;
+    }
+    stopSource();
+    if (a.state === 'suspended') a.resume();
+    const node = a.createMediaStreamSource(new MediaStream([sound]));
+    node.connect(analyser); // the tab already plays it; sending it to the speakers too would double it
+    const mine = {
+        kind: 'tab', name: sound.label && !/^(tab|system) audio$/i.test(sound.label) ? sound.label : 'tab audio', live: true, paused: false,
+        stop() { sound.stop(); node.disconnect(); },
+    };
+    sound.addEventListener('ended', () => { if (src === mine) { stopSource(); say('the tab stopped sharing'); } });
+    src = mine;
+    sourceUI();
+}
+
 async function startMic() {
     const a = audio();
     if (!navigator.mediaDevices?.getUserMedia) { say('this browser has no microphone access here (it needs https)', 'error'); return; }
@@ -249,7 +287,7 @@ async function startMic() {
     if (a.state === 'suspended') a.resume();
     const node = a.createMediaStreamSource(stream);
     node.connect(analyser); // listened to only: never sent to the speakers, so it can't feed back
-    src = { kind: 'mic', name: 'microphone', paused: false, stop() { stream.getTracks().forEach((t) => t.stop()); node.disconnect(); } };
+    src = { kind: 'mic', name: 'microphone', live: true, paused: false, stop() { stream.getTracks().forEach((t) => t.stop()); node.disconnect(); } };
     sourceUI();
 }
 
@@ -508,7 +546,7 @@ function status(now) {
     lastSay = now;
     if (!src) { statusEl.textContent = 'pick a sound: the demo song, a file of your own (or drop one here), or the microphone'; statusEl.dataset.kind = ''; return; }
     const t = src.player ? ` · ${clock(player.currentTime)} / ${clock(player.duration)}` : '';
-    statusEl.textContent = `${set.mode}${set.auto ? ' (auto)' : ''} · ${src.name}${src.paused ? ' (paused)' : ''}${t} · 1–7 modes, space ${src.kind === 'mic' ? 'stops' : src.paused ? 'plays' : 'pauses'}`;
+    statusEl.textContent = `${set.mode}${set.auto ? ' (auto)' : ''} · ${src.name}${src.paused ? ' (paused)' : ''}${t} · 1–7 modes, space ${src.live ? 'stops' : src.paused ? 'plays' : 'pauses'}`;
     statusEl.dataset.kind = 'ok';
 }
 function sourceUI() {
@@ -516,14 +554,15 @@ function sourceUI() {
     btnFile.classList.toggle('is-on', src?.kind === 'file');
     if (src?.kind !== 'song') for (const x of songList.querySelectorAll('.is-picked')) x.classList.remove('is-picked');
     btnMic.classList.toggle('is-on', src?.kind === 'mic');
+    btnTab.classList.toggle('is-on', src?.kind === 'tab');
     btnPlay.disabled = !src;
-    btnPlay.textContent = src?.kind === 'mic' ? 'stop' : src?.paused ? 'play' : 'pause';
+    btnPlay.textContent = src?.live ? 'stop' : src?.paused ? 'play' : 'pause';
     lastSay = 0;
     wake();
 }
 function toggle() {
     if (!src) { startDemo(); return; }
-    if (src.kind === 'mic') { stopSource(); return; }
+    if (src.live) { stopSource(); return; }
     Promise.resolve(src.toggle()).finally(sourceUI);
 }
 
@@ -636,6 +675,8 @@ function wake() { if (!raf && onScreen && !document.hidden) { last = 0; raf = re
 // ---- wiring ----
 btnDemo.addEventListener('click', () => (src?.kind === 'demo' ? stopSource() : startDemo()));
 btnMic.addEventListener('click', () => (src?.kind === 'mic' ? stopSource() : startMic()));
+btnTab.addEventListener('click', () => (src?.kind === 'tab' ? stopSource() : startTab()));
+btnTab.hidden = !navigator.mediaDevices?.getDisplayMedia || matchMedia('(pointer: coarse)').matches;
 btnFile.addEventListener('click', () => fileIn.click());
 fileIn.addEventListener('change', () => { startFile(fileIn.files[0]); fileIn.value = ''; });
 btnPlay.addEventListener('click', toggle);

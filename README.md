@@ -128,6 +128,11 @@ Open `visualizer.html` (linked from the gallery header as *music → ascii*). So
     - Up to five matches with previews are offered, and repeats of the same song by the same artist are skipped.
     - Click one, or use ↑ ↓ and Enter (or 1–5) in the list, to play its 30-second preview through the visualizer.
     - Apple's audio servers allow cross-origin reads, so the analyser can hear the previews.
+  - *Tab:* whole songs from another tab, such as Spotify's web player, YouTube or SoundCloud.
+    - It uses the browser's screen-sharing prompt: pick the tab and tick *share tab audio*.
+    - The picture Chrome insists on is dropped at once, and the sound is only analysed, never replayed, so it isn't doubled.
+    - It works in Chrome and Edge on a computer; on Windows the whole screen can share all system sound too.
+    - The button is hidden on phones and in browsers without `getDisplayMedia`.
   - *Mic:* the microphone, listened to only. It isn't sent to the speakers, recorded or uploaded.
 - **Reading the sound:** a Web Audio `AnalyserNode` gives the spectrum and waveform each frame. From them the page works out:
   - a log-spaced spectrum, sized to whatever a mode needs;
