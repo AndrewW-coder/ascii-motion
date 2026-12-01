@@ -126,7 +126,11 @@ Open `visualizer.html` (linked from the gallery header as *music → ascii*). So
   - *Song request:* type an artist, a title or both in the `song>` box at the top.
     - The search goes to Apple's iTunes Search API, which allows requests from any page.
     - Up to five matches with previews are offered, and repeats of the same song by the same artist are skipped.
-    - Click one, or use ↑ ↓ and Enter (or 1–5) in the list, to play its 30-second preview through the visualizer.
+    - **Whole songs are the default.** Picking a match (click, or ↑ ↓ and Enter, or 1–5) opens it in a new tab on YouTube, Spotify, SoundCloud or Apple Music; the service is chosen next to the box and remembered.
+      - You start the song there and come back. *Share that tab ▸* is focused, so Enter opens the browser's picker.
+      - Choose the song's tab and tick *share tab audio*; the *tab* source below then draws the whole song under its name.
+    - The *30s* button beside each match (or P) plays the 30-second preview right on the page instead.
+    - On phones and in browsers that can't share a tab's sound, picking a match plays the preview, and the service menu and *30s* buttons are hidden.
     - Apple's audio servers allow cross-origin reads, so the analyser can hear the previews.
   - *Tab:* whole songs from another tab, such as Spotify's web player, YouTube or SoundCloud.
     - It uses the browser's screen-sharing prompt: pick the tab and tick *share tab audio*.

@@ -170,7 +170,7 @@ function startFile(file) {
     playerUrl = url;
 }
 
-// ---- requesting a song: search Apple's iTunes catalogue and offer up to five 30-second previews ----
+// ---- requesting a song: search Apple's iTunes catalogue and offer up to five matches, played whole by default ----
 const songForm = $('song-form'), songQ = $('song-q'), songList = $('song-results');
 let songSeq = 0;
 async function searchSongs(q) {
@@ -200,43 +200,93 @@ async function searchSongs(q) {
     }
     if (!picks.length) { note(`nothing found for “${q}” · try the artist and the song name`, 'error'); return; }
     songList.replaceChildren(...picks.map((t, k) => {
-        const li = document.createElement('li'), b = document.createElement('button');
-        b.type = 'button';
+        const li = document.createElement('li'), b = document.createElement('button'), pv = document.createElement('button');
+        li.className = 'song-row';
+        b.type = pv.type = 'button';
+        b.className = 'song-main';
         const num = document.createElement('span'), name = document.createElement('span'), who = document.createElement('span');
         num.className = 'song-n'; num.textContent = `${k + 1}`;
         name.className = 'song-name'; name.textContent = t.trackName;
         who.className = 'dim'; who.textContent = ` · ${t.artistName}${t.collectionName ? ` · ${t.collectionName}` : ''}${t.releaseDate ? ` (${t.releaseDate.slice(0, 4)})` : ''}`;
         b.append(num, name, who);
-        b.title = `play a 30-second preview of ${t.trackName}`;
-        b.addEventListener('click', () => {
-            for (const x of songList.querySelectorAll('button')) x.classList.toggle('is-picked', x === b);
-            playUrl(t.previewUrl, 'song', `${t.trackName} · ${t.artistName}`);
-            cv.focus({ preventScroll: true });
-        });
-        li.append(b);
+        const label = `${t.trackName} · ${t.artistName}`, full = canShareTab();
+        b.title = full ? `play the whole song: opens it on ${SERVICES[songFrom.value].name}, then you share that tab` : `play a 30-second preview of ${t.trackName}`;
+        b.addEventListener('click', () => { pick(b); full ? fullSong(t, label) : preview(t, label); });
+        pv.className = 'song-pv'; pv.textContent = '30s'; pv.hidden = !full;
+        pv.title = `just play a 30-second preview of ${t.trackName}, right here`;
+        pv.addEventListener('click', () => { pick(b); preview(t, label); });
+        li.append(b, pv);
         return li;
     }));
     songList.querySelector('button').focus();
     layout();
 }
+// Whole songs can't be streamed into a page from the big services, so a requested song opens on one of them in a new
+// tab, where you start it, and then that tab's sound is shared back here. Browsers that can't share a tab's sound
+// (phones, Safari, Firefox) get the 30-second preview instead.
+const songFrom = $('song-from');
+const SERVICES = {
+    youtube: { name: 'YouTube', url: (t) => `https://www.youtube.com/results?${new URLSearchParams({ search_query: `${t.artistName} ${t.trackName}` })}` },
+    spotify: { name: 'Spotify', url: (t) => `https://open.spotify.com/search/${encodeURIComponent(`${t.artistName} ${t.trackName}`)}` },
+    soundcloud: { name: 'SoundCloud', url: (t) => `https://soundcloud.com/search/sounds?${new URLSearchParams({ q: `${t.artistName} ${t.trackName}` })}` },
+    apple: { name: 'Apple Music', url: (t) => t.trackViewUrl || `https://music.apple.com/search?${new URLSearchParams({ term: `${t.artistName} ${t.trackName}` })}` },
+};
+const canShareTab = () => !!navigator.mediaDevices?.getDisplayMedia && !matchMedia('(pointer: coarse)').matches;
+let pending = null; // { label, li }: a song opened in another tab, waiting for its tab to be shared
+function pick(b) { for (const x of songList.querySelectorAll('.song-main')) x.classList.toggle('is-picked', x === b); }
+function clearPending() { pending?.li.remove(); pending = null; layout(); }
+function preview(t, label) {
+    clearPending();
+    playUrl(t.previewUrl, 'song', label);
+    cv.focus({ preventScroll: true });
+}
+function fullSong(t, label) {
+    clearPending();
+    const svc = SERVICES[songFrom.value];
+    const url = svc.url(t);
+    window.open(url, '_blank', 'noopener');
+    const li = document.createElement('li'), msg = document.createElement('span'), go = document.createElement('button');
+    // If the browser blocked the new tab, the link opens it again.
+    const again = Object.assign(document.createElement('a'), { href: url, target: '_blank', rel: 'noopener noreferrer', textContent: `open ${svc.name} ↗` });
+    li.className = 'song-share';
+    msg.append(`start “${t.trackName}” in the new tab (no tab? `, again, `), come back, then`);
+    go.type = 'button'; go.className = 'song-go'; go.textContent = 'share that tab ▸';
+    go.title = 'choose the tab playing the song and tick “share tab audio” (Enter)';
+    go.addEventListener('click', async () => { const p = pending; await startTab(label); if (src?.kind === 'tab' && pending === p) clearPending(); });
+    li.append(msg, go);
+    songList.append(li);
+    pending = { label, li, go };
+    say(`opened ${svc.name} in a new tab · start the song there, then share that tab`, 'ok');
+    layout();
+}
+// Coming back from the song's tab: the share button is ready, so Enter (or space) opens the picker.
+addEventListener('focus', () => { if (pending && src?.kind !== 'tab') pending.go.focus({ preventScroll: true }); });
+const SFROM = 'ascii-motion-viz-from';
+try { if (localStorage.getItem(SFROM) in SERVICES) songFrom.value = localStorage.getItem(SFROM); } catch {}
+songFrom.addEventListener('change', () => {
+    try { localStorage.setItem(SFROM, songFrom.value); } catch {}
+    for (const b of songList.querySelectorAll('.song-main')) if (canShareTab()) b.title = `play the whole song: opens it on ${SERVICES[songFrom.value].name}, then you share that tab`;
+});
+songFrom.hidden = !canShareTab();
 songForm.addEventListener('submit', (e) => {
     e.preventDefault();
     const q = songQ.value.trim();
     if (q) searchSongs(q);
     else songQ.focus();
 });
-// Arrow keys move through the choices; Esc goes back to the box.
+// Arrow keys move through the choices, 1-5 pick one, p plays the preview of the focused one; Esc goes back to the box.
 songList.addEventListener('keydown', (e) => {
-    const bs = [...songList.querySelectorAll('button')], i = bs.indexOf(document.activeElement);
+    const bs = [...songList.querySelectorAll('.song-main')], i = bs.indexOf(document.activeElement);
     if (i < 0) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { bs[(i + (e.key === 'ArrowDown' ? 1 : bs.length - 1)) % bs.length].focus(); e.preventDefault(); e.stopPropagation(); }
     else if (e.key === 'Escape') { songQ.focus(); e.stopPropagation(); }
     else if (/^[1-5]$/.test(e.key) && bs[+e.key - 1]) { bs[+e.key - 1].click(); e.preventDefault(); e.stopPropagation(); }
+    else if (e.key.toLowerCase() === 'p' && !bs[i].nextElementSibling.hidden) { bs[i].nextElementSibling.click(); e.preventDefault(); e.stopPropagation(); }
 });
 
 // Another tab's sound: the browser's screen-sharing prompt, with "share tab audio" ticked, hands over a live stream
 // of whatever that tab plays (Spotify, YouTube, SoundCloud…), so whole songs can be drawn. Chrome and Edge on desktop.
-async function startTab() {
+async function startTab(label) {
     const a = audio();
     if (!navigator.mediaDevices?.getDisplayMedia) { say('this browser can’t share another tab’s sound · try Chrome or Edge on a computer', 'error'); return; }
     say('pick the tab that plays your song, and tick “share tab audio”…');
@@ -264,7 +314,7 @@ async function startTab() {
     const node = a.createMediaStreamSource(new MediaStream([sound]));
     node.connect(analyser); // the tab already plays it; sending it to the speakers too would double it
     const mine = {
-        kind: 'tab', name: sound.label && !/^(tab|system) audio$/i.test(sound.label) ? sound.label : 'tab audio', live: true, paused: false,
+        kind: 'tab', name: label ?? (sound.label && !/^(tab|system) audio$/i.test(sound.label) ? sound.label : 'tab audio'), live: true, paused: false,
         stop() { sound.stop(); node.disconnect(); },
     };
     sound.addEventListener('ended', () => { if (src === mine) { stopSource(); say('the tab stopped sharing'); } });
@@ -675,7 +725,7 @@ function wake() { if (!raf && onScreen && !document.hidden) { last = 0; raf = re
 // ---- wiring ----
 btnDemo.addEventListener('click', () => (src?.kind === 'demo' ? stopSource() : startDemo()));
 btnMic.addEventListener('click', () => (src?.kind === 'mic' ? stopSource() : startMic()));
-btnTab.addEventListener('click', () => (src?.kind === 'tab' ? stopSource() : startTab()));
+btnTab.addEventListener('click', () => (src?.kind === 'tab' ? stopSource() : startTab(pending?.label)));
 btnTab.hidden = !navigator.mediaDevices?.getDisplayMedia || matchMedia('(pointer: coarse)').matches;
 btnFile.addEventListener('click', () => fileIn.click());
 fileIn.addEventListener('change', () => { startFile(fileIn.files[0]); fileIn.value = ''; });

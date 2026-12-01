@@ -18,6 +18,12 @@
     <form id="song-form" autocomplete="off" role="search">
       <label for="song-q" class="prompt">song&gt;</label>
       <input id="song-q" type="search" spellcheck="false" placeholder="ask for a song: artist, title, or both" aria-label="song to search for">
+      <select id="song-from" title="where whole songs are played from">
+        <option value="youtube">on youtube</option>
+        <option value="spotify">on spotify</option>
+        <option value="soundcloud">on soundcloud</option>
+        <option value="apple">on apple music</option>
+      </select>
       <button id="song-go" type="submit">search</button>
     </form>
     <ol id="song-results" hidden aria-label="songs found"></ol>
@@ -68,7 +74,9 @@
     </section>
 
     <p class="hint">A song you ask for is looked up in Apple's iTunes catalogue (your search is sent to Apple), and
-      up to five matches are offered; picking one plays its 30-second preview.
+      up to five matches are offered. Picking one plays the whole song: it opens on YouTube (or Spotify, SoundCloud,
+      Apple Music) in a new tab, you start it there, come back and share that tab. <i>30s</i> plays a 30-second preview
+      right here instead, and is what you get on phones and in browsers that can't share a tab's sound.
       The sound is read with the Web Audio API: its spectrum and waveform, sixty times a second, become
       characters. The demo song is played by oscillators in your browser; a file you pick or drop stays on your
       computer. <i>Tab</i> plays whole songs: start one in another tab (Spotify, YouTube, SoundCloud…), press <i>tab</i>,

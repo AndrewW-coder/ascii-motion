@@ -35,3 +35,14 @@
 .song-note { color: var(--dim); padding: 4px 2px; }
 .song-note.error { color: var(--err); }
 #song-results[hidden] { display: none; }
+.song-row { display: flex; gap: 3px; }
+.song-row .song-main { flex: 1; min-width: 0; }
+.song-pv { color: var(--dim); padding: 5px 10px; }
+.song-pv:hover, .song-pv:focus-visible { color: var(--accent); border-color: var(--accent); }
+.song-share { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; padding: 6px 2px; color: var(--fg); }
+.song-go { color: var(--bg); background: var(--accent); border-color: var(--accent); }
+.song-go:focus-visible { outline: 1px solid var(--fg); outline-offset: 2px; }
+#song-from { padding: 6px 8px; font-size: 13px; }
+#song-from[hidden] { display: none; }
+#song-results .song-pv, #song-results .song-go { width: auto; flex: none; }
+#song-results .song-go { background: var(--accent); color: var(--bg); }
