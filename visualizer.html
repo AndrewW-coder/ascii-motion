@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ASCII Motion · music to ascii</title>
+  <link rel="stylesheet" href="mirror.css">
+  <link rel="stylesheet" href="visualizer.css">
+</head>
+<body>
+  <header>
+    <a class="logo" href="./">ascii<b>/</b>motion</a>
+    <span class="dim">music → ascii</span>
+    <a class="back" href="./">&lt; gallery</a>
+  </header>
+
+  <main>
+    <section class="panel" id="viz-panel">
+      <div class="bar">
+        <span class="group">
+          <span class="dim">sound:</span>
+          <button type="button" id="src-demo" title="a short song made right here in the browser">demo song</button>
+          <button type="button" id="src-file" title="play an audio file from your computer (or drop one on the screen)">file…</button>
+          <button type="button" id="src-mic" title="listen through the microphone">mic</button>
+          <button type="button" id="viz-play" disabled title="pause or play (space)">pause</button>
+          <input type="file" id="viz-file" accept="audio/*" hidden>
+        </span>
+        <span class="group">
+          <select id="viz-mode" title="mode (1–7, or ← →)">
+            <option value="bars">1 bars</option>
+            <option value="scope">2 scope</option>
+            <option value="radial">3 radial</option>
+            <option value="waterfall">4 waterfall</option>
+            <option value="tunnel">5 tunnel</option>
+            <option value="rain">6 rain</option>
+            <option value="fire">7 fire</option>
+          </select>
+          <button type="button" id="viz-auto" title="change mode every few bars (a)">auto</button>
+          <select id="viz-palette" title="colours">
+            <option value="">mode colours</option>
+            <option value="amber">amber</option>
+            <option value="fire">fire</option>
+            <option value="ice">ice</option>
+            <option value="phosphor">phosphor</option>
+            <option value="mono">mono</option>
+          </select>
+          <select id="viz-size" title="character size">
+            <option value="10">fine</option>
+            <option value="14" selected>medium</option>
+            <option value="20">coarse</option>
+          </select>
+          <button type="button" id="viz-crt" title="crt screen (c)">crt</button>
+          <button type="button" id="viz-full" title="full screen (f)">⤢</button>
+        </span>
+      </div>
+      <canvas id="viz-canvas" tabindex="0" aria-label="the music drawn in characters"></canvas>
+      <div class="bar" id="viz-foot">
+        <span id="viz-status" class="dim">pick a sound: the demo song, a file of your own, or the microphone</span>
+        <span id="viz-title" class="dim"></span>
+      </div>
+    </section>
+
+    <p class="hint">The sound is read with the Web Audio API: its spectrum and waveform, sixty times a second, become
+      characters. The demo song is played by oscillators in your browser; a file you pick or drop stays on your
+      computer, and the microphone is only listened to, never recorded or sent anywhere.
+      Keys: <b>1</b>–<b>7</b> or <b>← →</b> change mode, <b>space</b> pauses, <b>a</b> auto, <b>c</b> crt, <b>f</b> full screen.</p>
+  </main>
+
+  <script type="module" src="visualizer.js"></script>
+</body>
+</html>

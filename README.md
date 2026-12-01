@@ -77,6 +77,7 @@ app.js         the stage: clock, scrubber, labels, input, resizing, export
 editor.html    the scene editor (editor.js, editor.css)
 embed.html     <ascii-motion> examples
 mirror.html    site to ascii: type a link, get the page redrawn in characters (mirror.js, mirror.css)
+visualizer.html music to ascii: a demo song, a file or the mic drawn in seven modes (visualizer.js, visualizer.css)
 cli.mjs        play in a terminal, export to files
 test/          node motion/test/engine.test.mjs
 ```
@@ -114,6 +115,37 @@ Open `mirror.html` (linked from the gallery header as *site → ascii*) and type
     - **CRT screen** (off): a glow, scanlines, a vignette, and a slow rolling band with a little flicker. The glow is fainter on light pages.
     - Under reduced motion there's no ripple, and the CRT screen keeps only its still parts.
 - **Fallback:** if the page can't be read at all, it falls back to a full-length screenshot from thum.io, then WordPress mShots, drawn the same way.
+
+## Music to ascii
+
+Open `visualizer.html` (linked from the gallery header as *music → ascii*). Sound is turned into characters on a full-window canvas.
+
+- **Sound:** pick one of three sources.
+  - *Demo song:* an original loop played by oscillators in the browser.
+  - *File:* an audio file you pick, or drop anywhere on the page. It stays on your computer.
+  - *Mic:* the microphone, listened to only. It isn't sent to the speakers, recorded or uploaded.
+- **Reading the sound:** a Web Audio `AnalyserNode` gives the spectrum and waveform each frame. From them the page works out:
+  - a log-spaced spectrum, sized to whatever a mode needs;
+  - bass, mid and treble levels;
+  - loudness;
+  - beats, counted when the bass jumps well above its recent average.
+- **Modes:** keys 1–7, or ← →.
+  1. **Bars:** a spectrum drawn with block characters `▁▂▃▄▅▆▇█`. Each bar has a falling peak `_`.
+  2. **Scope:** the waveform, triggered on a rising zero crossing so it holds still. It uses `-`, `/`, `\` and `|`, with phosphor trails and automatic gain.
+  3. **Radial:** the spectrum mirrored around a ring that swells on each beat, drawn with the `.:-=+*#%@` ramp.
+  4. **Waterfall:** a scrolling spectrogram, with the newest line on top.
+  5. **Tunnel:** stars fly at you faster as the music gets louder. A ring launches on every beat, and treble spins the tunnel.
+  6. **Rain:** character rain where each column falls at the speed of its own frequency band.
+  7. **Fire:** a fire automaton fuelled along the bottom, with bass in the middle and treble at the edges.
+- **Controls:**
+  - *Auto* changes mode every 32 beats.
+  - *Colours* chooses each mode's own palette, or amber, fire, ice, phosphor or mono.
+  - *Size* is fine, medium or coarse.
+  - *CRT* uses the same screen as site → ascii, and its glow pulses on the beat.
+  - ⤢ goes full screen.
+  - Space pauses, and A, C and F toggle auto, CRT and full screen.
+  - Settings are remembered in the browser.
+- **Reduced motion:** the radial mode stops turning, the tunnel and rain slow down, and the CRT keeps only its still parts.
 
 ## Scene editor
 

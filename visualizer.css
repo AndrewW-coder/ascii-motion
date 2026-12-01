@@ -1,0 +1,17 @@
+/* music → ascii: builds on mirror.css (header, panel, bars, buttons). */
+#viz-panel .bar { gap: 8px; }
+#viz-panel .group { flex-wrap: wrap; }
+#src-demo { color: var(--accent); }
+.is-on { background: var(--accent); color: var(--bg) !important; border-color: var(--accent) !important; }
+#viz-status[data-kind="error"] { color: var(--err); }
+#viz-status[data-kind="ok"] { color: var(--fg); }
+#viz-title { color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
+
+#viz-canvas {
+  display: block; width: 100%; height: 420px; background: var(--bg);
+  outline: none;
+}
+#viz-canvas:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+#viz-canvas.is-crt { border-radius: 14px / 18px; }
+#viz-canvas.is-drop { box-shadow: inset 0 0 0 2px var(--accent); }
+#viz-canvas:fullscreen { border-radius: 0; }

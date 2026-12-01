@@ -1,0 +1,613 @@
+// ascii/motion: music → ascii.
+// The sound comes from a little song played by oscillators, an audio file or the microphone. An AnalyserNode reads
+// its spectrum and waveform every frame, and the chosen mode turns them into characters on a grid.
+const $ = (id) => document.getElementById(id);
+const cv = $('viz-canvas'), statusEl = $('viz-status'), titleEl = $('viz-title');
+const modeSel = $('viz-mode'), sizeSel = $('viz-size'), palSel = $('viz-palette');
+const btnDemo = $('src-demo'), btnMic = $('src-mic'), btnFile = $('src-file'), fileIn = $('viz-file');
+const btnPlay = $('viz-play'), btnAuto = $('viz-auto'), btnCrt = $('viz-crt'), btnFull = $('viz-full');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const rnd = Math.random;
+const FAMILY = getComputedStyle(document.body).fontFamily;
+const BG = '#0d0e0f';
+const RAMP = ' .:-=+*#%@';
+const code = (s) => [...s].map((c) => c.codePointAt(0));
+const RAMPC = code(RAMP);
+
+// ---- colours: each palette is 16 steps from dark to bright ----
+function ramp(stops, n = 16) {
+    const out = [];
+    for (let i = 0; i < n; i++) {
+        const t = (i / (n - 1)) * (stops.length - 1), k = Math.min(stops.length - 2, Math.floor(t)), f = t - k;
+        const mix = (s) => Math.round(((stops[k] >> s) & 255) * (1 - f) + ((stops[k + 1] >> s) & 255) * f);
+        out.push(`rgb(${mix(16)},${mix(8)},${mix(0)})`);
+    }
+    return out;
+}
+const PALETTES = {
+    amber: ramp([0x2b2925, 0x6d6a62, 0xd8d4c8, 0xf2b84b]),
+    fire: ramp([0x2a0d06, 0x8a2a0c, 0xe0601c, 0xf2b84b, 0xfff4d6]),
+    ice: ramp([0x0b1a26, 0x1f5873, 0x4fb3c9, 0xbfeef0, 0xffffff]),
+    phosphor: ramp([0x07200f, 0x1d6b33, 0x45d16a, 0xc8ffd2]),
+    mono: ramp([0x262626, 0x8a8a8a, 0xf0f0f0]),
+};
+
+// ---- the grid: a character and a brightness (0 = nothing, 1-15) per cell ----
+const view = { dpr: 1, cols: 0, rows: 0, cellW: 0, cellH: 0, ox: 0, oy: 0, font: '', aspect: 2 };
+let ch = new Uint32Array(0), lv = new Uint8Array(0);
+function put(x, y, c, l) {
+    if (x < 0 || y < 0 || x >= view.cols || y >= view.rows) return;
+    const i = y * view.cols + x;
+    ch[i] = c; lv[i] = clamp(Math.round(l), 1, 15);
+}
+function text(x, y, s, l) { let k = 0; for (const c of s) put(x + k++, y, c.codePointAt(0), l); }
+
+// A fading layer for modes that leave trails (scope, rain): what's drawn there dims a little every frame.
+let trC = new Uint32Array(0), trI = new Float32Array(0);
+function trailSet(x, y, c, v = 1) {
+    if (x < 0 || y < 0 || x >= view.cols || y >= view.rows) return;
+    const i = y * view.cols + x;
+    trC[i] = c; trI[i] = Math.max(trI[i], v);
+}
+function trailFade(f) { for (let i = 0; i < trI.length; i++) trI[i] *= f; }
+function trailFlush(scale = 15) {
+    for (let i = 0; i < trI.length; i++) if (trI[i] > 0.07) { ch[i] = trC[i]; lv[i] = clamp(Math.round(trI[i] * scale), 1, 15); }
+}
+
+// ---- sound ----
+let ac = null, analyser = null, src = null;
+let freq = new Uint8Array(1024), wave = new Uint8Array(2048).fill(128);
+function audio() {
+    if (ac) return ac;
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    analyser = ac.createAnalyser();
+    analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0.55;
+    analyser.minDecibels = -90; analyser.maxDecibels = -22;
+    freq = new Uint8Array(analyser.frequencyBinCount); wave = new Uint8Array(analyser.fftSize).fill(128);
+    return ac;
+}
+function stopSource() {
+    if (!src) return;
+    src.stop();
+    src = null;
+    if (ac?.state === 'suspended') ac.resume();
+    sourceUI();
+}
+
+// The demo song: an original loop in A minor (Am F C G) at 112 bpm with a kick, snare, hats, a saw bass and a
+// square-wave arpeggio, plus a little melody every other phrase. Scheduled a moment ahead on the audio clock.
+function startDemo() {
+    const a = audio();
+    stopSource();
+    if (a.state === 'suspended') a.resume();
+    const out = a.createGain();
+    out.gain.value = 0.55;
+    out.connect(analyser); out.connect(a.destination);
+    const noise = a.createBuffer(1, a.sampleRate, a.sampleRate), nd = noise.getChannelData(0);
+    for (let i = 0; i < nd.length; i++) nd[i] = rnd() * 2 - 1;
+    const hz = (m) => 440 * 2 ** ((m - 69) / 12), step = 60 / 112 / 4;
+    const chords = [[45, 57, 60, 64], [41, 53, 57, 60], [48, 55, 60, 64], [43, 55, 59, 62]];
+    const tune = [76, 0, 72, 0, 74, 0, 76, 79, 77, 0, 76, 74, 72, 0, 0, 0, 72, 0, 76, 0, 79, 0, 76, 74, 74, 0, 71, 0, 67, 0, 0, 0];
+    function env(g, t, peak, dur) {
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(peak, t + 0.006);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    }
+    function kick(t) {
+        const o = a.createOscillator(), g = a.createGain();
+        o.frequency.setValueAtTime(160, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.14);
+        env(g, t, 1, 0.38);
+        o.connect(g).connect(out); o.start(t); o.stop(t + 0.4);
+    }
+    function hiss(t, type, f, q, peak, dur) {
+        const s = a.createBufferSource(), fl = a.createBiquadFilter(), g = a.createGain();
+        s.buffer = noise; fl.type = type; fl.frequency.value = f; fl.Q.value = q;
+        env(g, t, peak, dur);
+        s.connect(fl).connect(g).connect(out); s.start(t, rnd() * 0.5); s.stop(t + dur + 0.02);
+    }
+    function tone(type, m, t, dur, peak, cutoff) {
+        const o = a.createOscillator(), fl = a.createBiquadFilter(), g = a.createGain();
+        o.type = type; o.frequency.value = hz(m);
+        fl.type = 'lowpass'; fl.frequency.setValueAtTime(cutoff * 2.5, t); fl.frequency.exponentialRampToValueAtTime(cutoff, t + dur * 0.6);
+        env(g, t, peak, dur);
+        o.connect(fl).connect(g).connect(out); o.start(t); o.stop(t + dur + 0.02);
+    }
+    let next = a.currentTime + 0.08, n = 0;
+    function schedule() {
+        while (next < a.currentTime + 0.15) {
+            const s = n % 16, bar = Math.floor(n / 16), c = chords[bar % 4], phrase = Math.floor(bar / 4);
+            if (s % 4 === 0) kick(next);
+            if (s === 4 || s === 12) { hiss(next, 'bandpass', 1900, 0.8, 0.55, 0.2); tone('triangle', 55, next, 0.08, 0.25, 900); }
+            if (s % 2 === 1) hiss(next, 'highpass', 7500, 0.7, s === 15 ? 0.16 : 0.09, s === 15 ? 0.2 : 0.05);
+            if (s % 2 === 0) tone('sawtooth', c[0] + (s % 8 === 6 ? 12 : 0), next, step * 1.7, 0.26, 420);
+            if (phrase > 0) tone('square', [c[1], c[2], c[3], c[1] + 12][[0, 1, 2, 3, 2, 1, 2, 3][s % 8]] + 12, next, step * 0.9, 0.05, 2600);
+            const m = tune[(bar % 2) * 16 + s];
+            if (phrase % 2 === 1 && m) tone('triangle', m, next, step * 3, 0.16, 3200);
+            next += step; n++;
+        }
+    }
+    schedule();
+    const timer = setInterval(schedule, 30);
+    src = {
+        kind: 'demo', name: 'demo song',
+        get paused() { return a.state === 'suspended'; },
+        toggle() { return a.state === 'suspended' ? a.resume() : a.suspend(); },
+        stop() { clearInterval(timer); out.disconnect(); },
+    };
+    sourceUI();
+}
+
+// An audio file: one <audio> element, wired into the analyser once and reused for every file.
+const player = new Audio();
+let playerNode = null, playerUrl = '';
+player.addEventListener('ended', () => { say('the song ended · space plays it again'); sourceUI(); });
+player.addEventListener('play', () => sourceUI());
+player.addEventListener('pause', () => sourceUI());
+async function startFile(file) {
+    if (!file) return;
+    if (!/^audio\//.test(file.type) && !/\.(mp3|wav|ogg|oga|flac|m4a|aac|opus|webm)$/i.test(file.name)) { say(`${file.name} doesn't look like an audio file`, 'error'); return; }
+    const a = audio();
+    stopSource();
+    if (a.state === 'suspended') a.resume();
+    if (playerUrl) URL.revokeObjectURL(playerUrl);
+    player.src = playerUrl = URL.createObjectURL(file);
+    if (!playerNode) playerNode = a.createMediaElementSource(player);
+    playerNode.connect(analyser); playerNode.connect(a.destination);
+    src = {
+        kind: 'file', name: file.name.replace(/\.[^.]+$/, ''),
+        get paused() { return player.paused; },
+        toggle() { return player.paused ? player.play() : player.pause(); },
+        stop() { player.pause(); playerNode.disconnect(); },
+    };
+    sourceUI();
+    try { await player.play(); } catch { say(`couldn't play ${file.name}: the browser may not know this format`, 'error'); }
+}
+
+async function startMic() {
+    const a = audio();
+    if (!navigator.mediaDevices?.getUserMedia) { say('this browser has no microphone access here (it needs https)', 'error'); return; }
+    say('asking to use the microphone…');
+    let stream;
+    try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    } catch (e) {
+        say(e?.name === 'NotAllowedError' ? 'microphone not allowed · the demo song and files still work' : `no microphone: ${e?.message ?? e}`, 'error');
+        return;
+    }
+    stopSource();
+    if (a.state === 'suspended') a.resume();
+    const node = a.createMediaStreamSource(stream);
+    node.connect(analyser); // listened to only: never sent to the speakers, so it can't feed back
+    src = { kind: 'mic', name: 'microphone', paused: false, stop() { stream.getTracks().forEach((t) => t.stop()); node.disconnect(); } };
+    sourceUI();
+}
+
+// ---- what the modes read: a log-spaced spectrum, three bands, loudness and beats ----
+const A = { bass: 0, mid: 0, high: 0, level: 0, kick: 0, avg: 0, last: 0, beats: 0, frame: 0 };
+const specs = new Map();
+function spectrum(n) {
+    let s = specs.get(n);
+    if (!s) {
+        const hz = (ac?.sampleRate ?? 48000) / (freq.length * 2), lo = 35, hi = 16000, e = [];
+        for (let i = 0; i <= n; i++) e.push((lo * (hi / lo) ** (i / n)) / hz);
+        specs.set(n, (s = { e, v: new Float32Array(n), frame: -1 }));
+    }
+    if (s.frame !== A.frame) {
+        s.frame = A.frame;
+        for (let i = 0; i < n; i++) {
+            const a = s.e[i], b = s.e[i + 1];
+            let v;
+            if (b - a < 1) { // narrower than one bin: read between bins
+                const m = (a + b) / 2, k = Math.floor(m), f = m - k;
+                v = (freq[k] ?? 0) * (1 - f) + (freq[k + 1] ?? 0) * f;
+            } else { v = 0; for (let k = Math.floor(a); k < Math.ceil(b); k++) v = Math.max(v, freq[k] ?? 0); }
+            v = (v / 255) * (0.9 + (0.25 * i) / n); // the highs are quieter; lift them a little
+            v = clamp((v - 0.12) / 0.88, 0, 1) ** 1.35; // more contrast between loud and quiet
+            s.v[i] = v > s.v[i] ? v : s.v[i] * 0.82 + v * 0.18;
+        }
+    }
+    return s.v;
+}
+const at = (s, t) => { const m = clamp(t, 0, 1) * (s.length - 1), k = Math.floor(m), f = m - k; return s[k] * (1 - f) + (s[Math.min(s.length - 1, k + 1)] ?? 0) * f; };
+function analyse(now, dt) {
+    A.frame++;
+    if (analyser && src && !src.paused) { analyser.getByteFrequencyData(freq); analyser.getByteTimeDomainData(wave); }
+    else { for (let i = 0; i < freq.length; i++) freq[i] *= 0.9; for (let i = 0; i < wave.length; i++) wave[i] = 128 + (wave[i] - 128) * 0.8; }
+    const hz = (ac?.sampleRate ?? 48000) / (freq.length * 2);
+    const band = (lo, hi) => { let s = 0, k = Math.floor(lo / hz), e = Math.max(k + 1, Math.ceil(hi / hz)); for (let i = k; i < e; i++) s += freq[i]; return s / (e - k) / 255; };
+    A.bass = band(35, 160); A.mid = band(300, 2500); A.high = band(4000, 12000);
+    let sq = 0;
+    for (let i = 0; i < wave.length; i++) sq += (wave[i] - 128) ** 2;
+    A.level = Math.min(1, Math.sqrt(sq / wave.length) / 50);
+    // A beat: the bass jumps well above its recent average.
+    A.kick *= Math.exp(-dt / 160);
+    if (A.bass > A.avg * 1.22 + 0.04 && A.bass > 0.25 && now - A.last > 260) { A.kick = 1; A.last = now; A.beats++; }
+    A.avg += (A.bass - A.avg) * Math.min(1, dt / 400);
+}
+
+// ---- the modes ----
+const BLOCKS = code(' ▁▂▃▄▅▆▇█');
+const modes = {
+    bars: {
+        palette: 'amber', peaks: [],
+        reset() { this.peaks = []; },
+        draw(now, dt) {
+            const { cols, rows } = view, w = cols >= 100 ? 2 : 1, n = Math.max(4, Math.floor((cols + 1) / (w + 1)));
+            const s = spectrum(n), x0 = Math.floor((cols - (n * (w + 1) - 1)) / 2);
+            if (this.peaks.length !== n) this.peaks = new Array(n).fill(0);
+            for (let i = 0; i < n; i++) {
+                const h = s[i] * (rows - 1), full = Math.floor(h), part = Math.floor((h - full) * 8), x = x0 + i * (w + 1);
+                this.peaks[i] = Math.max(h, this.peaks[i] - (dt * rows) / 1800);
+                for (let k = 0; k <= full && k < rows; k++) {
+                    const c = k < full ? BLOCKS[8] : BLOCKS[part];
+                    if (c === 32) continue;
+                    for (let j = 0; j < w; j++) put(x + j, rows - 1 - k, c, 3 + (12 * k) / rows);
+                }
+                const py = rows - 1 - Math.floor(this.peaks[i]) - 1;
+                if (this.peaks[i] > 0.6) for (let j = 0; j < w; j++) put(x + j, py, 95, 15);
+                else for (let j = 0; j < w; j++) put(x + j, rows - 1, 95, 2);
+            }
+        },
+    },
+    scope: {
+        palette: 'phosphor', gain: 2,
+        reset() {},
+        draw(now, dt) {
+            const { cols, rows } = view, mid = (rows - 1) / 2;
+            trailFade(Math.exp(-dt / 70));
+            for (let x = 0; x < cols; x += 2) put(x, Math.round(mid), 183, 2);
+            for (let y = 0; y < rows; y += 2) put(cols >> 1, y, 183, 2);
+            // Start where the wave rises through zero so it stands still on screen.
+            let s0 = 0;
+            for (let i = 1; i < wave.length / 2; i++) if (wave[i - 1] < 128 && wave[i] >= 128) { s0 = i; break; }
+            const span = wave.length / 4;
+            let amp = 0;
+            for (let i = s0; i < s0 + span; i++) amp = Math.max(amp, Math.abs(wave[i] - 128));
+            this.gain += (clamp(0.85 / Math.max(amp / 128, 0.04), 1, 8) - this.gain) * Math.min(1, dt / 300);
+            let py = null;
+            for (let x = 0; x < cols; x++) {
+                const v = (wave[s0 + Math.floor((x * span) / cols)] - 128) / 128, y = Math.round(mid - v * this.gain * mid);
+                const yc = clamp(y, 0, rows - 1);
+                let c = 45;
+                if (py !== null) {
+                    const d = yc - py;
+                    if (Math.abs(d) === 1) c = d > 0 ? 92 : 47;
+                    else if (Math.abs(d) > 1) { for (let k = 1; k < Math.abs(d); k++) trailSet(x, py + Math.sign(d) * k, 124); c = d > 0 ? 92 : 47; }
+                }
+                trailSet(x, yc, c);
+                py = yc;
+            }
+            trailFlush();
+        },
+    },
+    radial: {
+        palette: 'amber', key: '', d: null, a: null,
+        reset() { this.key = ''; },
+        draw(now) {
+            const { cols, rows, aspect } = view, n = 48, s = spectrum(n), key = `${cols}x${rows}`;
+            if (this.key !== key) { // distance (in cell widths) and angle of each cell from the centre
+                this.key = key; this.d = new Float32Array(cols * rows); this.a = new Float32Array(cols * rows);
+                for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+                    const dx = x - (cols - 1) / 2, dy = (y - (rows - 1) / 2) * aspect;
+                    this.d[y * cols + x] = Math.hypot(dx, dy); this.a[y * cols + x] = (Math.atan2(dy, dx) / Math.PI + 1) / 2;
+                }
+            }
+            const S = Math.min(cols, rows * aspect) / 2, R0 = S * 0.26 * (1 + 0.18 * A.kick), rot = reduced.matches ? 0 : now / 40000;
+            for (let i = 0; i < cols * rows; i++) {
+                const d = this.d[i];
+                if (d > S * 1.05 + R0) continue;
+                const u = (this.a[i] + rot) % 1, t = u < 0.5 ? u * 2 : (1 - u) * 2, v = at(s, t);
+                const R = R0 + v * S * 0.78;
+                if (Math.abs(d - R0) < 0.5) { ch[i] = 111; lv[i] = 6 + Math.round(9 * A.kick); }
+                else if (d > R0 && d <= R) {
+                    const f = (d - R0) / (R - R0);
+                    ch[i] = RAMPC[clamp(Math.round(v * 9 * (1 - 0.55 * f)), 1, 9)]; lv[i] = clamp(Math.round(3 + v * 12 * (1 - 0.4 * f)), 1, 15);
+                } else if (d < R0 * 0.85 * A.bass) { ch[i] = RAMPC[1 + ((d * 0.9 - now / 90) & 3)]; lv[i] = 2 + Math.round(5 * A.bass); }
+            }
+        },
+    },
+    waterfall: {
+        palette: 'ice', h: null, top: 0, acc: 0,
+        reset() { this.h = null; },
+        draw(now, dt) {
+            const { cols, rows } = view;
+            if (!this.h || this.h.length !== cols * rows) { this.h = new Uint8Array(cols * rows); this.top = 0; }
+            const s = spectrum(cols);
+            this.acc += dt;
+            while (this.acc > 33) { // a new line every 33 ms, newest on top
+                this.acc -= 33;
+                this.top = (this.top + rows - 1) % rows;
+                for (let x = 0; x < cols; x++) this.h[this.top * cols + x] = Math.round(s[x] * 255);
+            }
+            for (let y = 0; y < rows; y++) {
+                const r = ((this.top + y) % rows) * cols;
+                for (let x = 0; x < cols; x++) {
+                    const v = this.h[r + x] / 255;
+                    if (v < 0.12) continue;
+                    put(x, y, RAMPC[clamp(Math.round(v * 9), 1, 9)], 1 + v * 14 * (1 - (0.5 * y) / rows));
+                }
+            }
+        },
+    },
+    tunnel: {
+        palette: 'amber', stars: [], rings: [], beats: 0, spin: 0,
+        reset() { this.stars = []; this.rings = []; },
+        draw(now, dt) {
+            const { cols, rows, aspect } = view, cx = (cols - 1) / 2, cy = (rows - 1) / 2, S = Math.min(cols, rows * aspect) / 2;
+            const want = clamp(Math.round((cols * rows) / 14), 120, 900);
+            const spawn = (st, far) => { st.a = rnd() * Math.PI * 2; st.r = 0.25 + rnd() * 0.9; st.z = far ? 1 + rnd() * 0.4 : 0.1 + rnd() * 1.3; return st; };
+            while (this.stars.length < want) this.stars.push(spawn({}, false));
+            this.stars.length = want;
+            const speed = (reduced.matches ? 0.00006 : 0.00012) * (1 + A.level * 5 + A.kick * 6);
+            this.spin += dt * 0.0004 * (A.high * 3 - 0.3);
+            if (A.beats !== this.beats) { this.beats = A.beats; this.rings.push({ z: 1.2 }); }
+            const STAR = code('.·:+*oO@');
+            for (const st of this.stars) {
+                st.z -= speed * dt;
+                const p = (0.12 / Math.max(0.01, st.z)) * st.r * S, a = st.a + this.spin;
+                const x = Math.round(cx + Math.cos(a) * p), y = Math.round(cy + (Math.sin(a) * p) / aspect);
+                if (st.z <= 0.02 || x < 0 || y < 0 || x >= cols || y >= rows) { spawn(st, true); continue; }
+                const k = clamp(Math.floor((1 - st.z / 1.4) ** 2 * STAR.length), 0, STAR.length - 1);
+                put(x, y, STAR[k], 2 + k * 1.8);
+            }
+            this.rings = this.rings.filter((r) => (r.z -= speed * dt * 1.4) > 0.04);
+            for (const r of this.rings) {
+                const p = (0.12 / r.z) * 1.1 * S, steps = Math.min(240, Math.ceil(p * 4)), l = clamp(15 * (1 - r.z / 1.2) + 3, 3, 15);
+                for (let k = 0; k < steps; k++) {
+                    const a = (k / steps) * Math.PI * 2 + this.spin;
+                    put(Math.round(cx + Math.cos(a) * p), Math.round(cy + (Math.sin(a) * p) / aspect), r.z < 0.3 ? 35 : 61, l);
+                }
+            }
+            if (A.kick > 0.3) put(Math.round(cx), Math.round(cy), 64, 15 * A.kick);
+        },
+    },
+    rain: {
+        palette: 'phosphor', drops: [],
+        reset() { this.drops = []; },
+        draw(now, dt) {
+            const { cols, rows } = view, s = spectrum(cols), G = code('01<>{}[]/\\|=+*#%&$?;:');
+            if (this.drops.length !== cols) this.drops = Array.from({ length: cols }, () => ({ y: rows + 10, len: 8 }));
+            for (let x = 0; x < cols; x++) for (let y = 0; y < rows; y++) trI[y * cols + x] *= Math.exp(-dt / (90 + s[x] * 500));
+            for (let x = 0; x < cols; x++) {
+                const d = this.drops[x], v = s[x];
+                if (d.y > rows + 2) { if (rnd() < (0.004 + v * v * 0.25 + A.kick * 0.05) * (dt / 16)) d.y = -rnd() * 4; else continue; }
+                const prev = Math.floor(d.y);
+                d.y += dt * (0.008 + v * 0.05 + A.kick * 0.02) * (reduced.matches ? 0.5 : 1);
+                for (let y = prev + 1; y <= Math.floor(d.y); y++) trailSet(x, y, G[Math.floor(rnd() * G.length)]);
+            }
+            // A few trail characters change as they fade.
+            for (let k = 0; k < cols; k++) { const i = Math.floor(rnd() * trC.length); if (trI[i] > 0.1) trC[i] = G[Math.floor(rnd() * G.length)]; }
+            trailFlush(12);
+            for (let x = 0; x < cols; x++) { const y = Math.floor(this.drops[x].y); if (y >= 0 && y < rows) put(x, y, trC[y * cols + x] || 48, 15); }
+        },
+    },
+    fire: {
+        palette: 'fire', heat: null, acc: 0,
+        reset() { this.heat = null; },
+        draw(now, dt) {
+            const { cols, rows } = view, W = cols, H = rows + 2;
+            if (!this.heat || this.heat.length !== W * H) this.heat = new Float32Array(W * H);
+            const h = this.heat, s = spectrum(64), cool = 1.6 / (0.8 * rows);
+            this.acc = Math.min(this.acc + dt, 200);
+            while (this.acc > 30) {
+                this.acc -= 30;
+                // The fuel along the bottom: bass in the middle, treble at the edges.
+                for (let x = 0; x < W; x++) {
+                    const t = Math.abs(x - (W - 1) / 2) / ((W - 1) / 2), v = clamp(at(s, t) * 1.7 + A.kick * 0.3, 0, 1);
+                    h[(H - 1) * W + x] = h[(H - 2) * W + x] = v * (0.6 + 0.4 * rnd());
+                }
+                for (let y = 0; y < H - 2; y++) for (let x = 0; x < W; x++) {
+                    const b = (y + 1) * W, l = x > 0 ? x - 1 : x, r = x < W - 1 ? x + 1 : x;
+                    const v = (h[b + l] + h[b + x] + h[b + r] + h[b + W + x]) / 4 - rnd() * cool;
+                    h[y * W + x] = v > 0 ? v : 0;
+                }
+            }
+            for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+                const v = h[y * W + x];
+                if (v > 0.06) put(x, y, RAMPC[clamp(Math.round(v * 13), 1, 9)], v * 18);
+            }
+        },
+    },
+};
+const MODE_KEYS = Object.keys(modes);
+
+// ---- settings ----
+const STORE = 'ascii-motion-viz';
+const saved = (() => { try { return JSON.parse(localStorage.getItem(STORE)) ?? {}; } catch { return {}; } })();
+const set = { mode: MODE_KEYS.includes(saved.mode) ? saved.mode : 'bars', palette: saved.palette in PALETTES ? saved.palette : '', size: ['10', '14', '20'].includes(saved.size) ? saved.size : '14', crt: !!saved.crt, auto: !!saved.auto };
+const save = () => { try { localStorage.setItem(STORE, JSON.stringify(set)); } catch {} };
+modeSel.value = set.mode; palSel.value = set.palette; sizeSel.value = set.size;
+let autoAt = 0, autoBeats = 0;
+function setMode(m) {
+    set.mode = m; modeSel.value = m; save();
+    modes[m].reset();
+    trC.fill(0); trI.fill(0);
+    autoAt = performance.now(); autoBeats = A.beats;
+    lastSay = 0;
+}
+function step(k) { setMode(MODE_KEYS[(MODE_KEYS.indexOf(set.mode) + k + MODE_KEYS.length) % MODE_KEYS.length]); }
+const palette = () => PALETTES[set.palette || modes[set.mode].palette];
+
+// ---- status ----
+let lastSay = 0, sayHold = 0;
+function say(msg, kind = '') { statusEl.textContent = msg; statusEl.dataset.kind = kind; sayHold = performance.now() + (kind === 'error' ? 6000 : 2500); }
+const clock = (t) => (isFinite(t) ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}` : '-:--');
+function status(now) {
+    if (now < sayHold || now - lastSay < 250) return;
+    lastSay = now;
+    if (!src) { statusEl.textContent = 'pick a sound: the demo song, a file of your own (or drop one here), or the microphone'; statusEl.dataset.kind = ''; return; }
+    const t = src.kind === 'file' ? ` · ${clock(player.currentTime)} / ${clock(player.duration)}` : '';
+    statusEl.textContent = `${set.mode}${set.auto ? ' (auto)' : ''} · ${src.name}${src.paused ? ' (paused)' : ''}${t} · 1–7 modes, space ${src.kind === 'mic' ? 'stops' : src.paused ? 'plays' : 'pauses'}`;
+    statusEl.dataset.kind = 'ok';
+}
+function sourceUI() {
+    btnDemo.classList.toggle('is-on', src?.kind === 'demo');
+    btnFile.classList.toggle('is-on', src?.kind === 'file');
+    btnMic.classList.toggle('is-on', src?.kind === 'mic');
+    btnPlay.disabled = !src;
+    btnPlay.textContent = src?.kind === 'mic' ? 'stop' : src?.paused ? 'play' : 'pause';
+    titleEl.textContent = src?.kind === 'file' ? src.name : '';
+    lastSay = 0;
+    wake();
+}
+function toggle() {
+    if (!src) { startDemo(); return; }
+    if (src.kind === 'mic') { stopSource(); return; }
+    Promise.resolve(src.toggle()).finally(sourceUI);
+}
+
+// ---- size and drawing ----
+function layout() {
+    const top = cv.getBoundingClientRect().top + scrollY, foot = $('viz-foot').offsetHeight;
+    cv.style.height = `${Math.max(260, innerHeight - top - foot - 14)}px`;
+}
+function resize() {
+    const dpr = Math.min(2, devicePixelRatio || 1), W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
+    if (!W || !H) return;
+    cv.width = W; cv.height = H;
+    const px = +set.size * dpr, g = cv.getContext('2d');
+    view.dpr = dpr; view.font = `${px}px ${FAMILY}`;
+    g.font = view.font;
+    view.cellW = g.measureText('M').width || px * 0.6; view.cellH = px * 1.2;
+    view.cols = Math.max(8, Math.floor(W / view.cellW)); view.rows = Math.max(6, Math.floor(H / view.cellH));
+    view.ox = (W - view.cols * view.cellW) / 2; view.oy = (H - view.rows * view.cellH) / 2;
+    view.aspect = view.cellH / view.cellW;
+    const n = view.cols * view.rows;
+    ch = new Uint32Array(n); lv = new Uint8Array(n); trC = new Uint32Array(n); trI = new Float32Array(n);
+    specs.clear();
+    for (const m of Object.values(modes)) m.reset();
+    crt = null;
+    wake();
+}
+function render(now) {
+    const g = cv.getContext('2d'), pal = palette(), { cols, cellW, cellH, ox, oy } = view;
+    g.fillStyle = BG; g.fillRect(0, 0, cv.width, cv.height);
+    g.font = view.font; g.textBaseline = 'middle'; g.textAlign = 'center';
+    // One pass per brightness, so the fill colour changes at most 15 times a frame.
+    for (let l = 1; l < 16; l++) {
+        g.fillStyle = pal[l];
+        for (let i = 0; i < lv.length; i++) {
+            if (lv[i] !== l) continue;
+            const x = i % cols, y = (i - x) / cols;
+            g.fillText(String.fromCodePoint(ch[i]), ox + (x + 0.5) * cellW, oy + (y + 0.5) * cellH);
+        }
+    }
+    if (set.crt) drawCrt(g, now);
+}
+function idleCard(now) {
+    const { cols, rows } = view, lines = ['music -> ascii', '', 'space   play the demo song', 'drop    a song of your own here', '1 - 7   change mode'];
+    const w = Math.max(...lines.map((s) => s.length)) + 4, x0 = Math.floor((cols - w) / 2), y0 = Math.floor((rows - lines.length - 2) / 2);
+    if (w > cols || lines.length + 2 > rows) return;
+    for (let y = y0; y < y0 + lines.length + 2; y++) for (let x = x0; x < x0 + w; x++) { const i = y * cols + x; ch[i] = 0; lv[i] = 0; }
+    text(x0, y0, `+${'-'.repeat(w - 2)}+`, 5); text(x0, y0 + lines.length + 1, `+${'-'.repeat(w - 2)}+`, 5);
+    lines.forEach((s, k) => { text(x0, y0 + 1 + k, '|', 5); text(x0 + w - 1, y0 + 1 + k, '|', 5); text(x0 + 2, y0 + 1 + k, s, k === 0 ? 15 : 10); });
+    if (Math.floor(now / 530) % 2) put(x0 + 2 + lines[0].length + 1, y0 + 1, 9608, 15);
+}
+
+// ---- crt screen: glow, scanlines, a vignette, and (unless motion is reduced) a rolling band and flicker ----
+let crt = null;
+function crtParts() {
+    const W = cv.width, H = cv.height;
+    if (crt) return crt;
+    const glow = document.createElement('canvas');
+    glow.width = Math.max(1, Math.round(W / 4)); glow.height = Math.max(1, Math.round(H / 4));
+    const line = document.createElement('canvas'), lh = Math.max(3, Math.round(3 * view.dpr)), dark = Math.max(1, Math.round(view.dpr));
+    line.width = 1; line.height = lh;
+    const lg = line.getContext('2d');
+    lg.fillStyle = 'rgba(0,0,0,.32)'; lg.fillRect(0, lh - dark, 1, dark);
+    const g = cv.getContext('2d');
+    const vign = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.hypot(W, H) * 0.6);
+    vign.addColorStop(0, 'rgba(0,0,0,0)'); vign.addColorStop(1, 'rgba(0,0,0,.6)');
+    return (crt = { glow, gctx: glow.getContext('2d'), scan: g.createPattern(line, 'repeat'), vign });
+}
+function drawCrt(g, now) {
+    const { glow, gctx, scan, vign } = crtParts(), W = cv.width, H = cv.height;
+    gctx.clearRect(0, 0, glow.width, glow.height);
+    gctx.drawImage(cv, 0, 0, glow.width, glow.height);
+    g.save();
+    g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.35 + 0.25 * A.kick;
+    g.imageSmoothingEnabled = true;
+    g.drawImage(glow, 0, 0, W, H);
+    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+    if (!reduced.matches) {
+        const y = ((now / 7000) % 1) * (H * 1.3) - H * 0.15, bh = H * 0.15;
+        const band = g.createLinearGradient(0, y, 0, y + bh);
+        band.addColorStop(0, 'rgba(255,255,255,0)'); band.addColorStop(0.5, 'rgba(255,255,255,.05)'); band.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = band; g.fillRect(0, y, W, bh);
+        g.fillStyle = `rgba(255,255,255,${(rnd() * 0.025).toFixed(3)})`;
+        g.fillRect(0, 0, W, H);
+    }
+    g.fillStyle = scan; g.fillRect(0, 0, W, H);
+    g.fillStyle = vign; g.fillRect(0, 0, W, H);
+    g.restore();
+}
+
+// ---- the loop: full speed while there's sound, a slow tick while idle, asleep when out of sight ----
+let raf = 0, last = 0, lastDraw = 0, onScreen = true;
+function frame(now) {
+    raf = 0;
+    const dt = Math.min(64, now - (last || now));
+    last = now;
+    if (src || now - lastDraw > 90) {
+        lastDraw = now;
+        analyse(now, dt || 16);
+        if (set.auto && src && !src.paused && (A.beats - autoBeats >= 32 || now - autoAt > 24000)) step(1);
+        ch.fill(0); lv.fill(0);
+        modes[set.mode].draw(now, dt || 16);
+        if (!src) idleCard(now);
+        render(now);
+        status(now);
+    }
+    if (onScreen && !document.hidden) raf = requestAnimationFrame(frame);
+}
+function wake() { if (!raf && onScreen && !document.hidden) { last = 0; raf = requestAnimationFrame(frame); } }
+
+// ---- wiring ----
+btnDemo.addEventListener('click', () => (src?.kind === 'demo' ? stopSource() : startDemo()));
+btnMic.addEventListener('click', () => (src?.kind === 'mic' ? stopSource() : startMic()));
+btnFile.addEventListener('click', () => fileIn.click());
+fileIn.addEventListener('change', () => { startFile(fileIn.files[0]); fileIn.value = ''; });
+btnPlay.addEventListener('click', toggle);
+btnAuto.addEventListener('click', () => { set.auto = !set.auto; save(); btnAuto.classList.toggle('is-on', set.auto); autoAt = performance.now(); autoBeats = A.beats; lastSay = 0; });
+btnCrt.addEventListener('click', () => { set.crt = !set.crt; save(); btnCrt.classList.toggle('is-on', set.crt); cv.classList.toggle('is-crt', set.crt); });
+btnFull.addEventListener('click', () => (document.fullscreenElement ? document.exitFullscreen() : cv.requestFullscreen?.()));
+modeSel.addEventListener('change', () => setMode(modeSel.value));
+palSel.addEventListener('change', () => { set.palette = palSel.value; save(); });
+sizeSel.addEventListener('change', () => { set.size = sizeSel.value; save(); resize(); });
+btnAuto.classList.toggle('is-on', set.auto);
+btnCrt.classList.toggle('is-on', set.crt); cv.classList.toggle('is-crt', set.crt);
+
+document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+    const k = e.key.toLowerCase();
+    if (k >= '1' && k <= String(MODE_KEYS.length)) setMode(MODE_KEYS[+k - 1]);
+    else if (k === 'arrowright') step(1);
+    else if (k === 'arrowleft') step(-1);
+    else if (k === ' ') { if (e.target.tagName === 'BUTTON') return; toggle(); }
+    else if (k === 'a') btnAuto.click();
+    else if (k === 'c') btnCrt.click();
+    else if (k === 'f') btnFull.click();
+    else return;
+    e.preventDefault();
+});
+
+// Drop a song anywhere on the page.
+let dragDepth = 0;
+addEventListener('dragenter', (e) => { if (e.dataTransfer?.types.includes('Files')) { dragDepth++; cv.classList.add('is-drop'); e.preventDefault(); } });
+addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; cv.classList.remove('is-drop'); } });
+addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
+addEventListener('drop', (e) => {
+    dragDepth = 0; cv.classList.remove('is-drop');
+    const f = e.dataTransfer?.files?.[0];
+    if (!f) return;
+    e.preventDefault();
+    startFile(f);
+});
+
+new ResizeObserver(resize).observe(cv);
+addEventListener('resize', layout);
+new IntersectionObserver(([en]) => { onScreen = en.isIntersecting; if (onScreen) wake(); }).observe(cv);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+layout();
+resize();
