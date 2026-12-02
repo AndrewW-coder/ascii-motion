@@ -447,35 +447,52 @@ const modes = {
         },
     },
     tunnel: {
-        palette: 'amber', stars: [], rings: [], beats: 0, spin: 0,
-        reset() { this.stars = []; this.rings = []; },
+        // A corridor: rings spaced evenly in depth flow toward you. Each ring is born at the far end with the
+        // spectrum of that moment pressed into its shape (bass at the bottom, treble at the top), so the walls carry
+        // the last second or two of the music past you. Guide lines run down the corridor's length.
+        palette: 'amber', rings: [], beats: 0, spin: 0,
+        reset() { this.rings = []; },
         draw(now, dt) {
             const { cols, rows, aspect } = view, cx = (cols - 1) / 2, cy = (rows - 1) / 2, S = Math.min(cols, rows * aspect) / 2;
-            const want = clamp(Math.round((cols * rows) / 14), 120, 900);
-            const spawn = (st, far) => { st.a = rnd() * Math.PI * 2; st.r = 0.25 + rnd() * 0.9; st.z = far ? 1 + rnd() * 0.4 : 0.1 + rnd() * 1.3; return st; };
-            while (this.stars.length < want) this.stars.push(spawn({}, false));
-            this.stars.length = want;
-            const speed = (reduced.matches ? 0.00006 : 0.00012) * (1 + A.level * 5 + A.kick * 6);
-            this.spin += dt * 0.0004 * (A.high * 3 - 0.3);
-            if (A.beats !== this.beats) { this.beats = A.beats; this.rings.push({ z: 1.2 }); }
-            const STAR = code('.·:+*oO@');
-            for (const st of this.stars) {
-                st.z -= speed * dt;
-                const p = (0.12 / Math.max(0.01, st.z)) * st.r * S, a = st.a + this.spin;
-                const x = Math.round(cx + Math.cos(a) * p), y = Math.round(cy + (Math.sin(a) * p) / aspect);
-                if (st.z <= 0.02 || x < 0 || y < 0 || x >= cols || y >= rows) { spawn(st, true); continue; }
-                const k = clamp(Math.floor((1 - st.z / 1.4) ** 2 * STAR.length), 0, STAR.length - 1);
-                put(x, y, STAR[k], 2 + k * 1.8);
-            }
-            this.rings = this.rings.filter((r) => (r.z -= speed * dt * 1.4) > 0.04);
-            for (const r of this.rings) {
-                const p = (0.12 / r.z) * 1.1 * S, steps = Math.min(240, Math.ceil(p * 4)), l = clamp(15 * (1 - r.z / 1.2) + 3, 3, 15);
-                for (let k = 0; k < steps; k++) {
-                    const a = (k / steps) * Math.PI * 2 + this.spin;
-                    put(Math.round(cx + Math.cos(a) * p), Math.round(cy + (Math.sin(a) * p) / aspect), r.z < 0.3 ? 35 : 61, l);
+            const R0 = S * 0.08, GAP = 0.1, FAR = 1;
+            const speed = (reduced.matches ? 0.00012 : 0.00025) * (0.6 + A.level * 2.4 + A.kick * 1.5);
+            if (!reduced.matches) this.spin += dt * 0.00006 * (0.4 + A.high * 2);
+            for (const r of this.rings) r.z -= speed * dt;
+            this.rings = this.rings.filter((r) => R0 / r.z < S * 2.2);
+            const newest = this.rings[this.rings.length - 1];
+            if (!newest || newest.z < FAR - GAP) this.rings.push({ z: newest ? newest.z + GAP : FAR, s: Float32Array.from(spectrum(24)), kick: 0 });
+            if (A.beats !== this.beats) { this.beats = A.beats; const r = this.rings[this.rings.length - 1]; r.kick = 1; }
+            // The line char that follows a step of (dx, dy) cells.
+            const dir = (dx, dy) => { const ax = Math.abs(dx), ay = Math.abs(dy) * aspect; return ay < ax * 0.45 ? 45 : ax < ay * 0.45 ? 124 : (dx > 0) === (dy > 0) ? 92 : 47; };
+            // Guide lines, from the far end out to the edge.
+            const K = 8;
+            for (let k = 0; k < K; k++) {
+                const a = (k / K) * Math.PI * 2 + this.spin, c = Math.cos(a), s = Math.sin(a) / aspect;
+                const ch0 = dir(c, s);
+                for (let p = Math.max(R0 / FAR, 3); p < S * 2; p += 0.6) {
+                    const f = Math.min(1, (p - R0) / S);
+                    put(Math.round(cx + c * p), Math.round(cy + s * p), ch0, 1 + f * 3);
                 }
             }
-            if (A.kick > 0.3) put(Math.round(cx), Math.round(cy), 64, 15 * A.kick);
+            // Rings, far to near so the near ones are on top.
+            for (const r of this.rings) {
+                const p = R0 / r.z, near = clamp(1 - (r.z - 0.08) / (FAR - 0.08), 0, 1);
+                if (p < 3) continue; // too small to read: the far end is the glow
+                const steps = clamp(Math.round(p * 7), 24, 520);
+                let px = null, py = null;
+                for (let k = 0; k <= steps; k++) {
+                    const a = (k / steps) * Math.PI * 2, u = ((a / (Math.PI * 2)) + 0.25) % 1, t = u < 0.5 ? u * 2 : (1 - u) * 2;
+                    const v = at(r.s, 1 - t), R = p * (1 + 0.22 * v);
+                    const x = cx + Math.cos(a + this.spin) * R, y = cy + (Math.sin(a + this.spin) * R) / aspect;
+                    if (px !== null) {
+                        put(Math.round(x), Math.round(y), dir(x - px, y - py), (2 + near * 8 + v * 4) * (r.kick ? 1.6 : 1));
+                    }
+                    px = x; py = y;
+                }
+            }
+            // The far end glows with the bass.
+            const g = clamp(A.bass * 1.4 + A.kick * 0.6, 0, 1);
+            if (g > 0.15) put(Math.round(cx), Math.round(cy), g > 0.7 ? 64 : g > 0.4 ? 111 : 46, 4 + g * 11);
         },
     },
     ripples: {
