@@ -4,7 +4,7 @@
 const $ = (id) => document.getElementById(id);
 const cv = $('viz-canvas'), statusEl = $('viz-status');
 const modeSel = $('viz-mode'), sizeSel = $('viz-size'), palSel = $('viz-palette');
-const btnMic = $('src-mic'), btnTab = $('src-tab'), btnFile = $('src-file'), fileIn = $('viz-file');
+const btnMic = $('src-mic'), btnTab = $('src-tab'), btnAll = $('src-all'), btnFile = $('src-file'), fileIn = $('viz-file');
 const btnPlay = $('viz-play'), btnAuto = $('viz-auto'), btnCrt = $('viz-crt'), btnFull = $('viz-full');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -204,27 +204,30 @@ songList.addEventListener('keydown', (e) => {
 
 // Another tab's sound: the browser's screen-sharing prompt, with "share tab audio" ticked, hands over a live stream
 // of whatever that tab plays (Spotify, YouTube, SoundCloud…), so whole songs can be drawn. Chrome and Edge on desktop.
-async function startTab(label) {
+// whole = true listens to everything the computer plays (any app, any tab): the browser's screen-sharing prompt with
+// "entire screen" and "also share system audio". Chrome and Edge on Windows and ChromeOS offer that; on a Mac only
+// tabs can share sound.
+async function startTab(label, whole = false) {
     const a = audio();
-    if (!navigator.mediaDevices?.getDisplayMedia) { say('this browser can’t share another tab’s sound · try Chrome or Edge on a computer', 'error'); return; }
-    say('pick the tab that plays your song, and tick “share tab audio”…');
+    if (!navigator.mediaDevices?.getDisplayMedia) { say('this browser can’t share sound from other tabs or apps · try Chrome or Edge on a computer', 'error'); return; }
+    say(whole ? 'pick “entire screen” and turn on “also share system audio”…' : 'pick the tab that plays your song, and tick “share tab audio”…');
     let stream;
     try {
         // Chrome only offers sound alongside a picture, so a picture is asked for and dropped straight away.
-        stream = await navigator.mediaDevices.getDisplayMedia({
-            video: true,
-            audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false },
-            selfBrowserSurface: 'exclude', systemAudio: 'include', surfaceSwitching: 'include', preferCurrentTab: false,
-        });
+        const audioOpts = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false };
+        stream = await navigator.mediaDevices.getDisplayMedia(whole
+            ? { video: { displaySurface: 'monitor' }, audio: audioOpts, monitorTypeSurfaces: 'include', systemAudio: 'include', selfBrowserSurface: 'include', surfaceSwitching: 'exclude' }
+            : { video: true, audio: audioOpts, selfBrowserSurface: 'exclude', systemAudio: 'include', surfaceSwitching: 'include', preferCurrentTab: false });
     } catch (e) {
-        say(e?.name === 'NotAllowedError' ? 'no tab shared · the other sources still work' : `couldn’t share a tab: ${e?.message ?? e}`, e?.name === 'NotAllowedError' ? '' : 'error');
+        say(e?.name === 'NotAllowedError' ? 'nothing shared · the other sources still work' : `couldn’t share: ${e?.message ?? e}`, e?.name === 'NotAllowedError' ? '' : 'error');
         return;
     }
     const sound = stream.getAudioTracks()[0];
     stream.getVideoTracks().forEach((t) => t.stop());
     if (!sound) {
         stream.getTracks().forEach((t) => t.stop());
-        say('that share had no sound · share a browser tab and tick “share tab audio” (a window can’t share sound)', 'error');
+        say(whole ? 'that share had no sound · choose “entire screen” and turn on “also share system audio” (Windows or ChromeOS; on a Mac use tab)'
+            : 'that share had no sound · share a browser tab and tick “share tab audio” (a window can’t share sound)', 'error');
         return;
     }
     stopSource();
@@ -232,10 +235,11 @@ async function startTab(label) {
     const node = a.createMediaStreamSource(new MediaStream([sound]));
     node.connect(analyser); // the tab already plays it; sending it to the speakers too would double it
     const mine = {
-        kind: 'tab', name: label ?? (sound.label && !/^(tab|system) audio$/i.test(sound.label) ? sound.label : 'tab audio'), live: true, paused: false,
+        kind: whole ? 'all' : 'tab', live: true, paused: false,
+        name: whole ? 'all sound on this computer' : label ?? (sound.label && !/^(tab|system) audio$/i.test(sound.label) ? sound.label : 'tab audio'),
         stop() { sound.stop(); node.disconnect(); },
     };
-    sound.addEventListener('ended', () => { if (src === mine) { stopSource(); say('the tab stopped sharing'); } });
+    sound.addEventListener('ended', () => { if (src === mine) { stopSource(); say(whole ? 'stopped listening to this computer' : 'the tab stopped sharing'); } });
     src = mine;
     sourceUI();
 }
@@ -493,6 +497,7 @@ function sourceUI() {
     if (src?.kind !== 'song') for (const x of songList.querySelectorAll('.is-picked')) x.classList.remove('is-picked');
     btnMic.classList.toggle('is-on', src?.kind === 'mic');
     btnTab.classList.toggle('is-on', src?.kind === 'tab');
+    btnAll.classList.toggle('is-on', src?.kind === 'all');
     btnPlay.disabled = !src;
     btnPlay.textContent = src?.live ? 'stop' : src?.paused ? 'play' : 'pause';
     lastSay = 0;
@@ -542,8 +547,16 @@ function render(now) {
     }
     if (set.crt) drawCrt(g, now);
 }
-function idleCard(now) {
-    const { cols, rows } = view, lines = ['music -> ascii', '', 'song>   ask for any song above', 'then    share its tab to see it', 'drop    a song of your own here', '1 - 5   change mode'];
+const IDLE = ['music -> ascii', '', 'song>   ask for any song above', 'then    share its tab to see it', 'all     or listen to this computer', 'drop    a song of your own here', '1 - 5   change mode'];
+// A live source (all sound, a tab, the mic) that has been quiet for a while: the drawing waits for sound to come back.
+let quietSince = 0;
+function quiet(now) {
+    if (!src?.live || A.level > 0.015) { quietSince = 0; return false; }
+    if (!quietSince) quietSince = now;
+    return now - quietSince > 1800;
+}
+function idleCard(now, lines = IDLE) {
+    const { cols, rows } = view;
     const w = Math.max(...lines.map((s) => s.length)) + 4, x0 = Math.floor((cols - w) / 2), y0 = Math.floor((rows - lines.length - 2) / 2);
     if (w > cols || lines.length + 2 > rows) return;
     for (let y = y0; y < y0 + lines.length + 2; y++) for (let x = x0; x < x0 + w; x++) { const i = y * cols + x; ch[i] = 0; lv[i] = 0; }
@@ -603,6 +616,7 @@ function frame(now) {
         ch.fill(0); lv.fill(0);
         modes[set.mode].draw(now, dt || 16);
         if (!src) idleCard(now);
+        else if (quiet(now)) idleCard(now, [src.kind === 'all' ? 'listening to this computer' : `listening to ${src.kind === 'mic' ? 'the microphone' : 'the tab'}`, '', 'play anything and it shows up here']);
         render(now);
         status(now);
     }
@@ -613,7 +627,8 @@ function wake() { if (!raf && onScreen && !document.hidden) { last = 0; raf = re
 // ---- wiring ----
 btnMic.addEventListener('click', () => (src?.kind === 'mic' ? stopSource() : startMic()));
 btnTab.addEventListener('click', () => (src?.kind === 'tab' ? stopSource() : startTab(pending?.label)));
-btnTab.hidden = !navigator.mediaDevices?.getDisplayMedia || matchMedia('(pointer: coarse)').matches;
+btnTab.hidden = btnAll.hidden = !navigator.mediaDevices?.getDisplayMedia || matchMedia('(pointer: coarse)').matches;
+btnAll.addEventListener('click', () => (src?.kind === 'all' ? stopSource() : startTab(null, true)));
 btnFile.addEventListener('click', () => fileIn.click());
 fileIn.addEventListener('change', () => { startFile(fileIn.files[0]); fileIn.value = ''; });
 btnPlay.addEventListener('click', toggle);
