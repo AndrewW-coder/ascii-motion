@@ -34,7 +34,7 @@
           <span class="dim">sound:</span>
           <button type="button" id="src-file" title="play an audio file from your computer (or drop one on the screen)">file…</button>
           <button type="button" id="src-tab" title="hear a whole song playing in another tab (Spotify, YouTube…): pick the tab and tick &quot;share tab audio&quot;">tab</button>
-          <button type="button" id="src-all" title="see anything this computer plays (any app or tab): pick &quot;entire screen&quot; and turn on &quot;also share system audio&quot; (Chrome or Edge on Windows)">all sound</button>
+          <button type="button" id="src-all" title="see anything this computer plays (any app or tab). With Windows&#39; Stereo Mix turned on it starts by itself on every visit; otherwise pick &quot;entire screen&quot; and turn on &quot;also share system audio&quot;">all sound</button>
           <button type="button" id="src-mic" title="listen through the microphone">mic</button>
           <button type="button" id="viz-play" disabled title="pause or play (space)">pause</button>
           <input type="file" id="viz-file" accept="audio/*" hidden>
@@ -77,7 +77,7 @@
       The sound is read with the Web Audio API: its spectrum and waveform, sixty times a second, become
       characters. A file you pick or drop stays on your
       computer. <i>Tab</i> plays whole songs: start one in another tab (Spotify, YouTube, SoundCloud…), press <i>tab</i>,
-      choose that tab and tick “share tab audio” (Chrome or Edge on a computer). <i>All sound</i> shows anything your computer plays, from any app: choose “entire screen” and turn on “also share system audio” (Chrome or Edge on Windows). Shared sound and the microphone are only listened to, never recorded or sent anywhere.
+      choose that tab and tick “share tab audio” (Chrome or Edge on a computer). <i>All sound</i> shows anything your computer plays, from any app. Turn on Windows’ <i>Stereo Mix</i> (Sound settings → Recording → show disabled devices) and allow the microphone once, and from then on the page listens by itself whenever it’s open; without it, choose “entire screen” and turn on “also share system audio”. Shared sound and the microphone are only listened to, never recorded or sent anywhere.
       Keys: <b>1</b>–<b>5</b> or <b>← →</b> change mode, <b>space</b> pauses, <b>a</b> auto, <b>c</b> crt, <b>f</b> full screen.</p>
   </main>
 

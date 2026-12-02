@@ -263,6 +263,73 @@ async function startMic() {
     sourceUI();
 }
 
+// ---- all sound, with no prompt: a loopback recording device ----
+// Windows' Stereo Mix (or a virtual cable) records whatever the speakers play. The page reaches it the way it reaches
+// a microphone, and the browser remembers that permission, so once it has been used the page starts listening by
+// itself on every visit. Without such a device, "all sound" falls back to sharing the entire screen with its sound.
+const LOOP = /stereo ?mix|what ?u ?hear|wave ?out mix|loopback|cable output|vb-audio|voicemeeter out|blackhole|soundflower|monitor of/i;
+const SALL = 'ascii-motion-viz-all';
+const remember = (on) => { try { on ? localStorage.setItem(SALL, '1') : localStorage.removeItem(SALL); } catch {} };
+async function micState() { try { return (await navigator.permissions.query({ name: 'microphone' })).state; } catch { return 'prompt'; } }
+async function findLoop() {
+    const ds = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && LOOP.test(d.label));
+    return ds.find((d) => d.deviceId !== 'default' && d.deviceId !== 'communications') ?? ds[0];
+}
+async function startLoop(dev, auto = false) {
+    const a = audio();
+    let stream;
+    try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: dev.deviceId }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    } catch (e) {
+        if (!auto) say(`couldn’t open ${dev.label}: ${e?.message ?? e}`, 'error');
+        return false;
+    }
+    if (auto && src) { stream.getTracks().forEach((t) => t.stop()); return true; } // something else started meanwhile
+    stopSource();
+    a.resume().catch(() => {});
+    const node = a.createMediaStreamSource(stream), track = stream.getAudioTracks()[0];
+    node.connect(analyser); // only listened to: it is the speakers' own sound already
+    const mine = {
+        kind: 'all', name: `all sound (${dev.label.replace(/\s*\(.*\)\s*$/, '') || 'stereo mix'})`, live: true, paused: false,
+        stop() { stream.getTracks().forEach((t) => t.stop()); node.disconnect(); },
+    };
+    track.addEventListener('ended', () => { if (src === mine) { stopSource(); say('the sound device went away'); } });
+    src = mine;
+    remember(true);
+    sourceUI();
+    return true;
+}
+async function startAll() {
+    const md = navigator.mediaDevices;
+    if (md?.getUserMedia && md.enumerateDevices) {
+        let state = await micState();
+        if (state === 'prompt') {
+            // Device names are only visible once the microphone is allowed.
+            say('allow the microphone: the page uses it to hear Stereo Mix, your computer’s own sound…');
+            try { (await md.getUserMedia({ audio: true })).getTracks().forEach((t) => t.stop()); state = 'granted'; } catch { state = 'denied'; }
+            if (state === 'granted') {
+                const dev = await findLoop();
+                if (dev && await startLoop(dev)) return;
+                say('no Stereo Mix found · turn it on in Windows’ sound settings (Recording tab), or press all sound again to share the screen’s sound', 'error');
+                return;
+            }
+        } else if (state === 'granted') {
+            const dev = await findLoop();
+            if (dev && await startLoop(dev)) return;
+        }
+    }
+    startTab(null, true);
+}
+// Used before and still allowed: start listening as soon as the page opens.
+(async () => {
+    try { if (localStorage.getItem(SALL) !== '1') return; } catch { return; }
+    if (!navigator.mediaDevices?.enumerateDevices || await micState() !== 'granted') return;
+    const dev = await findLoop();
+    if (dev && !src) startLoop(dev, true);
+})();
+// Browsers may hold sound back until the page has been clicked once; any click or key lets it through.
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { if (ac?.state === 'suspended' && src?.live) ac.resume(); }, true);
+
 // ---- what the modes read: a log-spaced spectrum, three bands, loudness and beats ----
 const A = { bass: 0, mid: 0, high: 0, level: 0, kick: 0, avg: 0, last: 0, beats: 0, frame: 0 };
 const specs = new Map();
@@ -616,6 +683,7 @@ function frame(now) {
         ch.fill(0); lv.fill(0);
         modes[set.mode].draw(now, dt || 16);
         if (!src) idleCard(now);
+        else if (src.live && ac?.state === 'suspended') idleCard(now, ['listening to this computer', '', 'click anywhere to start drawing']);
         else if (quiet(now)) idleCard(now, [src.kind === 'all' ? 'listening to this computer' : `listening to ${src.kind === 'mic' ? 'the microphone' : 'the tab'}`, '', 'play anything and it shows up here']);
         render(now);
         status(now);
@@ -628,7 +696,7 @@ function wake() { if (!raf && onScreen && !document.hidden) { last = 0; raf = re
 btnMic.addEventListener('click', () => (src?.kind === 'mic' ? stopSource() : startMic()));
 btnTab.addEventListener('click', () => (src?.kind === 'tab' ? stopSource() : startTab(pending?.label)));
 btnTab.hidden = btnAll.hidden = !navigator.mediaDevices?.getDisplayMedia || matchMedia('(pointer: coarse)').matches;
-btnAll.addEventListener('click', () => (src?.kind === 'all' ? stopSource() : startTab(null, true)));
+btnAll.addEventListener('click', () => { if (src?.kind === 'all') { remember(false); stopSource(); } else startAll(); });
 btnFile.addEventListener('click', () => fileIn.click());
 fileIn.addEventListener('change', () => { startFile(fileIn.files[0]); fileIn.value = ''; });
 btnPlay.addEventListener('click', toggle);

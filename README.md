@@ -135,10 +135,13 @@ Open `visualizer.html` (linked from the gallery header as *music → ascii*). So
     - The picture Chrome insists on is dropped at once, and the sound is only analysed, never replayed, so it isn't doubled.
     - It works in Chrome and Edge on a computer.
     - The button is hidden on phones and in browsers without `getDisplayMedia`.
-  - *All sound:* everything the computer plays, from any app or tab (Spotify's desktop app, a game, a video call).
-    - The same prompt, opened on *entire screen*: pick the screen and turn on *also share system audio*.
-    - Chrome and Edge offer system audio on Windows and ChromeOS; a Mac can only share a tab's sound, and the page says so if a share comes back silent.
-    - Browsers ask every visit: a page can't keep listening to the computer without that prompt.
+  - *All sound:* everything the computer plays, from any app or tab (YouTube, Spotify's desktop app, a game).
+    - **Automatic, with Stereo Mix.** Windows can record its own speakers through a device called *Stereo Mix*. Turn it on once: Settings → System → Sound → More sound settings → *Recording* → right-click → *Show disabled devices* → right-click *Stereo Mix* → *Enable*. If it isn't listed, a virtual cable such as VB-Cable does the same; on a Mac, BlackHole.
+      - Press *all sound* and allow the microphone: the page needs that to see device names, then picks Stereo Mix (or a cable), never the real mic.
+      - The browser remembers the permission and the page remembers the choice, so every later visit starts listening by itself. Play a YouTube video anywhere and it's drawn.
+      - Browsers may hold sound back until the page has been clicked once; the screen then says *click anywhere to start drawing*.
+      - Pressing *all sound* again turns it off and stops the automatic start.
+    - **Without Stereo Mix** it falls back to the share prompt, opened on *entire screen*: pick the screen and turn on *also share system audio* (Chrome and Edge on Windows and ChromeOS). That one asks every visit.
   - When a live source (all sound, tab or mic) is quiet for about two seconds, a card says it's listening and waits; the drawing picks up again as soon as something plays.
   - *Mic:* the microphone, listened to only. It isn't sent to the speakers, recorded or uploaded.
 - **Reading the sound:** a Web Audio `AnalyserNode` gives the spectrum and waveform each frame. From them the page works out:
