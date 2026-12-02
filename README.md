@@ -153,7 +153,7 @@ Open `visualizer.html` (linked from the gallery header as *music → ascii*). So
   1. **Bars:** a spectrum drawn with block characters `▁▂▃▄▅▆▇█`. Each bar has a falling peak `_`.
   2. **Radial:** the spectrum mirrored around a ring that swells on each beat, drawn with the `.:-=+*#%@` ramp.
   3. **Waterfall:** a scrolling spectrogram, with the newest line on top.
-  4. **Tunnel:** a corridor of rings, evenly spaced in depth, flowing toward you faster as the music gets louder. Each ring is born at the far end with that moment's spectrum pressed into its shape (bass at the bottom, treble at the top), so the walls carry the last second or two of music past you. Rings born on a beat are brighter, eight guide lines run down the corridor, treble turns it slowly, and the far end glows with the bass.
+  4. **Tunnel:** a corridor of round rings, evenly spaced in depth, flowing toward you faster as the music gets louder. Each ring is drawn in one character that grows from `.` to `*` as it comes closer (`#` if it was born on a beat), and it is lit by the spectrum of the moment it was born (bass at the bottom, treble at the top), so the walls carry the last second or two of music past you. Dotted guide lines run down the corridor and turn slowly with the treble, and the far end glows with the bass.
   5. **Ripples:** a pond. Every beat drops a stone somewhere (bigger with more bass), the mids and treble patter smaller drops, and the rings spread, cross, bounce off the banks and fade by the wave equation. It runs on square cells so the rings stay round; crests are drawn along the ring with `- / | \`, troughs as faint dots, and each drop splashes `*` then `o`.
 - **Controls:**
   - *Auto* changes mode every 32 beats.
@@ -163,7 +163,7 @@ Open `visualizer.html` (linked from the gallery header as *music → ascii*). So
   - ⤢ goes full screen.
   - Space pauses, and A, C and F toggle auto, CRT and full screen.
   - Settings are remembered in the browser.
-- **Reduced motion:** the radial mode stops turning, the tunnel slows down and stops turning, the ripples get fewer drops, and the CRT keeps only its still parts.
+- **Reduced motion:** the radial mode stops turning, the tunnel slows down and its guide lines stop turning, the ripples get fewer drops, and the CRT keeps only its still parts.
 
 ## Scene editor
 

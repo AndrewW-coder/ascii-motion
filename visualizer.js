@@ -375,6 +375,7 @@ function analyse(now, dt) {
 
 // ---- the modes ----
 const BLOCKS = code(' ▁▂▃▄▅▆▇█');
+const RING = code('.:-=+*');
 const modes = {
     bars: {
         palette: 'amber', peaks: [],
@@ -447,9 +448,10 @@ const modes = {
         },
     },
     tunnel: {
-        // A corridor: rings spaced evenly in depth flow toward you. Each ring is born at the far end with the
-        // spectrum of that moment pressed into its shape (bass at the bottom, treble at the top), so the walls carry
-        // the last second or two of the music past you. Guide lines run down the corridor's length.
+        // A corridor: round rings spaced evenly in depth flow toward you. Each ring is one character, which grows
+        // from . to # as it comes closer, and it is born at the far end with that moment's spectrum lighting it up
+        // (bass at the bottom, treble at the top), so the walls carry the last second or two of the music past you.
+        // Dotted guide lines run down the corridor's length.
         palette: 'amber', rings: [], beats: 0, spin: 0,
         reset() { this.rings = []; },
         draw(now, dt) {
@@ -462,32 +464,20 @@ const modes = {
             const newest = this.rings[this.rings.length - 1];
             if (!newest || newest.z < FAR - GAP) this.rings.push({ z: newest ? newest.z + GAP : FAR, s: Float32Array.from(spectrum(24)), kick: 0 });
             if (A.beats !== this.beats) { this.beats = A.beats; const r = this.rings[this.rings.length - 1]; r.kick = 1; }
-            // The line char that follows a step of (dx, dy) cells.
-            const dir = (dx, dy) => { const ax = Math.abs(dx), ay = Math.abs(dy) * aspect; return ay < ax * 0.45 ? 45 : ax < ay * 0.45 ? 124 : (dx > 0) === (dy > 0) ? 92 : 47; };
-            // Guide lines, from the far end out to the edge.
+            // Guide lines: dots from the far end out to the edge.
             const K = 8;
             for (let k = 0; k < K; k++) {
                 const a = (k / K) * Math.PI * 2 + this.spin, c = Math.cos(a), s = Math.sin(a) / aspect;
-                const ch0 = dir(c, s);
-                for (let p = Math.max(R0 / FAR, 3); p < S * 2; p += 0.6) {
-                    const f = Math.min(1, (p - R0) / S);
-                    put(Math.round(cx + c * p), Math.round(cy + s * p), ch0, 1 + f * 3);
-                }
+                for (let p = 3; p < S * 2; p += 1.6) put(Math.round(cx + c * p), Math.round(cy + s * p), 46, 1 + Math.min(1, p / S) * 3);
             }
             // Rings, far to near so the near ones are on top.
             for (const r of this.rings) {
                 const p = R0 / r.z, near = clamp(1 - (r.z - 0.08) / (FAR - 0.08), 0, 1);
-                if (p < 3) continue; // too small to read: the far end is the glow
-                const steps = clamp(Math.round(p * 7), 24, 520);
-                let px = null, py = null;
-                for (let k = 0; k <= steps; k++) {
-                    const a = (k / steps) * Math.PI * 2, u = ((a / (Math.PI * 2)) + 0.25) % 1, t = u < 0.5 ? u * 2 : (1 - u) * 2;
-                    const v = at(r.s, 1 - t), R = p * (1 + 0.22 * v);
-                    const x = cx + Math.cos(a + this.spin) * R, y = cy + (Math.sin(a + this.spin) * R) / aspect;
-                    if (px !== null) {
-                        put(Math.round(x), Math.round(y), dir(x - px, y - py), (2 + near * 8 + v * 4) * (r.kick ? 1.6 : 1));
-                    }
-                    px = x; py = y;
+                if (p < 5) continue; // too small to read: the far end is the glow
+                const steps = clamp(Math.round(p * 8), 32, 640), c = r.kick ? 35 : RING[Math.min(RING.length - 1, Math.floor(near * RING.length))];
+                for (let k = 0; k < steps; k++) {
+                    const a = (k / steps) * Math.PI * 2, u = (a / (Math.PI * 2) + 0.25) % 1, v = at(r.s, 1 - (u < 0.5 ? u * 2 : (1 - u) * 2));
+                    put(Math.round(cx + Math.cos(a) * p), Math.round(cy + (Math.sin(a) * p) / aspect), c, (1.5 + near * 5 + v * 8) * (r.kick ? 1.5 : 1));
                 }
             }
             // The far end glows with the bass.
